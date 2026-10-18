@@ -39,6 +39,7 @@ public sealed class Win32Window : IWindow
     {
         Width = width;
         Height = height;
+        Input = new Win32InputSource();
 
         var rect = new Rect { Left = 0, Top = 0, Right = width, Bottom = height };
         AdjustWindowRectEx(ref rect, WsOverlappedWindow, false, 0);
@@ -72,6 +73,9 @@ public sealed class Win32Window : IWindow
 
     /// <inheritdoc />
     public nint Handle => _handle;
+
+    /// <summary>Keyboard, mouse and gamepad state fed by this window's messages.</summary>
+    public Win32InputSource Input { get; }
 
     /// <inheritdoc />
     public int Width { get; private set; }
@@ -108,6 +112,7 @@ public sealed class Win32Window : IWindow
         }
 
         _open = false;
+        Input.Dispose();
         if (ReferenceEquals(_current, this))
         {
             _current = null;
@@ -116,6 +121,8 @@ public sealed class Win32Window : IWindow
 
     private static nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam)
     {
+        _current?.Input.ProcessMessage(message, wParam, lParam);
+
         switch (message)
         {
             case WmSize:

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using OpenEngine.Contracts.Graphics;
+using OpenEngine.Contracts.Input;
 using OpenEngine.Graphics;
 using OpenEngine.Graphics.D3D11;
 using OpenEngine.Platform.Windows;
@@ -13,15 +14,22 @@ using var window = new Win32Window("Open Engine — Sprites", 1280, 720);
 using var device = new D3D11GraphicsDevice(window.Handle, window.Width, window.Height);
 
 var texture = CreateCheckerboard(device, 64, 64, 8);
+var white = device.CreateTexture(1, 1, [255, 255, 255, 255]);
 var sprites = BuildGrid(spriteCount, texture);
+var grid = new DebugGrid();
+var gridSprites = new SpriteInstance[2048];
 var camera = new Camera2D { Position = Vector2.Zero, Zoom = 1f, PixelSnap = false };
+var showGrid = false;
 
 Console.WriteLine($"Backend: {(device.IsSoftware ? "WARP" : "hardware")}  sprites: {spriteCount}");
+Console.WriteLine("WASD/arrows: move, wheel: zoom, F1: grid");
 
 var clock = Stopwatch.StartNew();
 var rendered = 0;
 var frameTime = TimeSpan.Zero;
 var submitTime = TimeSpan.Zero;
+var lastFrame = clock.Elapsed;
+var gridLines = 0;
 
 while (window.IsOpen)
 {
@@ -31,14 +39,69 @@ while (window.IsOpen)
         break;
     }
 
+    window.Input.Update();
+    var now = clock.Elapsed;
+    var delta = (float)(now - lastFrame).TotalSeconds;
+    lastFrame = now;
+
     if (window.Width > 0 && window.Height > 0 && (window.Width != device.Width || window.Height != device.Height))
     {
         device.Resize(window.Width, window.Height);
     }
 
+    var input = window.Input;
+    var direction = Vector2.Zero;
+    if (input.IsDown(Key.A) || input.IsDown(Key.Left))
+    {
+        direction.X -= 1f;
+    }
+
+    if (input.IsDown(Key.D) || input.IsDown(Key.Right))
+    {
+        direction.X += 1f;
+    }
+
+    if (input.IsDown(Key.W) || input.IsDown(Key.Up))
+    {
+        direction.Y -= 1f;
+    }
+
+    if (input.IsDown(Key.S) || input.IsDown(Key.Down))
+    {
+        direction.Y += 1f;
+    }
+
+    if (direction != Vector2.Zero)
+    {
+        camera.Position += Vector2.Normalize(direction) * (400f / camera.Zoom) * delta;
+    }
+
+    if (input.Mouse.Wheel != 0f)
+    {
+        camera.Zoom = System.Math.Clamp(camera.Zoom * System.MathF.Pow(1.1f, input.Mouse.Wheel), 0.25f, 8f);
+    }
+
+    if (input.WasPressed(Key.F1))
+    {
+        showGrid = !showGrid;
+    }
+
     var start = clock.Elapsed;
     device.BeginFrame(new Vector4(0.05f, 0.06f, 0.10f, 1f));
-    device.DrawSprites(sprites, camera.CreateViewProjection(device.Width, device.Height));
+
+    var viewProjection = camera.CreateViewProjection(device.Width, device.Height);
+    device.DrawSprites(sprites, viewProjection);
+
+    gridLines = 0;
+    if (showGrid)
+    {
+        gridLines = grid.Build(camera, device.Width, device.Height, white, -1f, gridSprites);
+        if (gridLines > 0)
+        {
+            device.DrawSprites(gridSprites.AsSpan(0, gridLines), viewProjection);
+        }
+    }
+
     submitTime += clock.Elapsed - start;
     device.EndFrame();
 
@@ -51,7 +114,7 @@ while (window.IsOpen)
     }
 }
 
-Console.WriteLine($"Frames: {rendered}  draw calls: {device.LastBatchCount}  sprites/frame: {device.LastSpriteCount}");
+Console.WriteLine($"Frames: {rendered}  draw calls: {device.LastBatchCount}  sprites/frame: {device.LastSpriteCount}  grid lines: {gridLines}");
 var frames = System.Math.Max(1, rendered);
 Console.WriteLine($"Average submit: {submitTime.TotalMilliseconds / frames:F2} ms, frame: {frameTime.TotalMilliseconds / frames:F2} ms");
 return 0;
