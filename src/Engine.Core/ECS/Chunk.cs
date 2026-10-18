@@ -78,6 +78,8 @@ public sealed class Chunk
 
     internal bool HasComponent(int componentId) => _columnsById[componentId] is not null;
 
+    internal IComponentColumn? Column(int componentId) => _columnsById[componentId];
+
     internal void MoveRow(int from, int to)
     {
         _entities[to] = _entities[from];
