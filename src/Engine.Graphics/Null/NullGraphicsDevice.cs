@@ -1,0 +1,71 @@
+using System.Numerics;
+using OpenEngine.Contracts.Graphics;
+
+namespace OpenEngine.Graphics.Null;
+
+/// <summary>
+/// Device that draws nothing and records what it was asked to draw. Used by tests and by
+/// headless runs, and it is the proof that the renderer really is replaceable.
+/// </summary>
+public sealed class NullGraphicsDevice : IGraphicsDevice
+{
+    /// <summary>Creates a device with an initial back-buffer size.</summary>
+    public NullGraphicsDevice(int width = 1280, int height = 720)
+    {
+        Width = width;
+        Height = height;
+    }
+
+    /// <inheritdoc />
+    public int Width { get; private set; }
+
+    /// <inheritdoc />
+    public int Height { get; private set; }
+
+    /// <summary>Number of frames started.</summary>
+    public int Frames { get; private set; }
+
+    /// <summary>Number of sprite submissions.</summary>
+    public int DrawCalls { get; private set; }
+
+    /// <summary>Total sprites submitted across all frames.</summary>
+    public long SpritesSubmitted { get; private set; }
+
+    /// <summary>Clear color of the latest frame.</summary>
+    public Vector4 LastClearColor { get; private set; }
+
+    /// <summary>View-projection of the latest sprite submission.</summary>
+    public Matrix4x4 LastViewProjection { get; private set; }
+
+    /// <inheritdoc />
+    public void Resize(int width, int height)
+    {
+        Width = width;
+        Height = height;
+    }
+
+    /// <inheritdoc />
+    public void BeginFrame(Vector4 clearColor)
+    {
+        Frames++;
+        LastClearColor = clearColor;
+    }
+
+    /// <inheritdoc />
+    public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection)
+    {
+        DrawCalls++;
+        SpritesSubmitted += sprites.Length;
+        LastViewProjection = viewProjection;
+    }
+
+    /// <inheritdoc />
+    public void EndFrame()
+    {
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+    }
+}
