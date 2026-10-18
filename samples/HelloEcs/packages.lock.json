@@ -58,10 +58,24 @@
       "engine.math": {
         "type": "Project"
       },
+      "engine.modules": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
       "engine.platform.windows": {
         "type": "Project",
         "dependencies": {
           "Engine.Contracts": "[0.1.0, )"
+        }
+      },
+      "engine.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )",
+          "Engine.Core": "[0.1.0, )",
+          "Engine.Modules": "[0.1.0, )"
         }
       },
       "Silk.NET.Direct3D11": {

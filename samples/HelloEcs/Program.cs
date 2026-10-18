@@ -7,6 +7,7 @@ using OpenEngine.Core.Systems;
 using OpenEngine.Graphics;
 using OpenEngine.Graphics.D3D11;
 using OpenEngine.Platform.Windows;
+using OpenEngine.Runtime.Looping;
 
 // Args: [entityCount] [frameLimit]
 var entityCount = args.Length > 0 && int.TryParse(args[0], out var s) ? s : 10_000;
@@ -17,7 +18,6 @@ using var device = new D3D11GraphicsDevice(window.Handle, window.Width, window.H
 
 var texture = CreateCheckerboard(device, 64, 64, 8);
 var world = new World();
-var commands = new CommandBuffer(world);
 var sprites = new SpriteInstance[entityCount];
 var random = new Random(1234);
 var camera = new Camera2D { Position = Vector2.Zero, Zoom = 0.75f, PixelSnap = false };
@@ -25,7 +25,8 @@ var camera = new Camera2D { Position = Vector2.Zero, Zoom = 0.75f, PixelSnap = f
 RegisterComponents();
 Spawn(world, texture, entityCount, random);
 
-var scheduler = new SystemScheduler().Add(new MoveSystem(-900f, 900f));
+var loop = new GameLoop(world, 1d / 60d);
+loop.Logic.Add(new MoveSystem(-900f, 900f));
 var clock = Stopwatch.StartNew();
 var submitted = 0;
 var framesRendered = 0;
@@ -57,7 +58,7 @@ while (window.IsOpen)
     MoveCamera(window.Input, camera, delta);
 
     var updateStart = clock.Elapsed;
-    scheduler.Run(new FrameContext(world, commands, delta, now.TotalSeconds));
+    loop.RunFrame(delta, now.TotalSeconds);
     var rendered = Extract(world, sprites);
     updateTime += clock.Elapsed - updateStart;
 
