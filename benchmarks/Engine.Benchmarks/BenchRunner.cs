@@ -52,6 +52,10 @@ internal static class BenchRunner
 
         for (var sample = 0; sample < samples; sample++)
         {
+            // Start every sample from a clean heap: a scenario that allocates leaves garbage
+            // behind, and when the next collection lands would otherwise decide the sample.
+            GC.Collect();
+
             var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < iterations; i++)
@@ -104,7 +108,12 @@ internal static class BenchRunner
         }
 
         var probeMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds / ProbeIterations;
-        return System.Math.Clamp((int)System.Math.Round(targetSampleMs / System.Math.Max(probeMs, 1e-4)), 1, MaxIterations);
+        var target = (int)System.Math.Round(targetSampleMs / System.Math.Max(probeMs, 1e-4));
+
+        // A scenario that allocates a lot (a scene load) is dominated by when a GC happens to
+        // land; a couple of iterations per sample makes the median jump. Always take enough
+        // iterations for the per-iteration cost to average out.
+        return System.Math.Clamp(System.Math.Max(target, scenario.MinIterations), 1, MaxIterations);
     }
 
     private static double Median(double[] values)

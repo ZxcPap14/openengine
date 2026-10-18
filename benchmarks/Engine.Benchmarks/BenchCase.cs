@@ -23,6 +23,12 @@ internal abstract class BenchCase : IDisposable
     /// <summary>Runs the scenario once.</summary>
     public abstract void Iterate();
 
+    /// <summary>
+    /// Lower bound on the iterations in one sample. A scenario that allocates needs several
+    /// iterations for GC noise to average out, even when one iteration is slow.
+    /// </summary>
+    public virtual int MinIterations => 10;
+
     /// <summary>Extra metrics produced by the last <see cref="Iterate"/> call.</summary>
     public virtual IReadOnlyList<BenchMetric> ExtraMetrics => [];
 
