@@ -32,6 +32,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
     }
 
+    Write-Host '== benchmark budgets ==' -ForegroundColor Cyan
+    dotnet run --project benchmarks\Engine.Benchmarks\Engine.Benchmarks.csproj -c Release --no-build
+    if ($LASTEXITCODE -ne 0) { throw 'Benchmark budgets or the baseline gate failed.' }
+
     Write-Host 'OK' -ForegroundColor Green
 }
 finally {

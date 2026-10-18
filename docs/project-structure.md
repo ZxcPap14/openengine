@@ -25,7 +25,7 @@ Pap14DEV/
 │  │  ├─ ci.yml                 # сборка, тесты, форматирование, анализаторы
 │  │  ├─ abi.yml                # хеш публичной поверхности контрактов
 │  │  ├─ golden.yml             # golden images на WARP
-│  │  ├─ bench.yml              # бенчмарки: ночью и по метке
+│  │  ├─ bench.yml              # план: длинный прогон (гейт бюджетов уже в ci.yml)
 │  │  └─ release.yml            # пакеты и GitHub Release по тегу
 │  ├─ ISSUE_TEMPLATE/
 │  └─ PULL_REQUEST_TEMPLATE.md
@@ -33,7 +33,9 @@ Pap14DEV/
 │  └─ dotnet-tools.json         # локальные инструменты: docfx, api-hash
 ├─ artifacts/                   # вывод сборки (UseArtifactsOutput), в git не попадает
 ├─ benchmarks/
-│  └─ Engine.Benchmarks/        # BenchmarkDotNet, бюджеты кадра и систем
+│  ├─ Engine.Benchmarks/        # сценарии: ECS, батчер, CPU-кадр, сцены
+│  ├─ budgets.json              # абсолютные бюджеты и допуск регрессии
+│  └─ baseline.json             # медианы по подписи машины, коммитится
 ├─ docs/
 │  ├─ design.md
 │  ├─ project-structure.md
@@ -211,7 +213,7 @@ Git LFS — точечно, только для тяжёлых исходник�
 | `global.json` | Версию SDK 10.0.x, `rollForward: latestFeature` |
 | `Directory.Build.props` | `Nullable=enable`, `ImplicitUsings=enable`, `LangVersion=14`, `AnalysisLevel=latest-recommended`, `TreatWarningsAsErrors` в CI, `Deterministic=true` |
 | `Directory.Build.targets` | SourceLink, `ContinuousIntegrationBuild` в CI, общие метаданные упаковки |
-| `Directory.Packages.props` | Центральные версии: Silk.NET, SDL3, Aether, miniaudio, ImGui, xUnit, BenchmarkDotNet |
+| `Directory.Packages.props` | Центральные версии пакетов: сейчас Silk.NET (D3D11, DXGI) и xUnit; SDL3, Aether, miniaudio, ImGui — по мере подключения |
 | `NuGet.config` | Единственный источник — nuget.org; в CI `RestoreLockedMode=true` |
 | `.editorconfig` | Стиль C#, отступы, порядок using, правила анализаторов |
 | `artifacts/` | Через `UseArtifactsOutput`: все `bin/obj` собираются в одном месте |
@@ -231,7 +233,9 @@ Git LFS — точечно, только для тяжёлых исходник�
 | `Engine.Modules.Abi.Tests` | Загрузка, отказ по ABI и хешу, зависимости | Собирает тестовые модули |
 | `GoldenImages` | Пиксельные эталоны | WARP, детерминированный растеризатор |
 
-Бенчмарки — отдельный проект, не тесты: `dotnet run -c Release --project benchmarks/Engine.Benchmarks`. В CI падают при регрессии больше 10% к базовой линии, хранящейся в артефактах предыдущего релиза.
+Бенчмарки — отдельный проект, не тесты: `dotnet run -c Release --project benchmarks/Engine.Benchmarks`. Сценарий калибрует число итераций, прогревает код и сообщает медиану времени на итерацию и аллокации. Гейт двойной: абсолютный бюджет из `benchmarks/budgets.json` (числа §9 манифеста) и регрессия больше 10% к `benchmarks/baseline.json`. Базовая линия хранится по подписи машины, потому что общий CI-раннер и рабочая машина — разные скорости; на незнакомой подписи гейт регрессии пропускается и проверяются только бюджеты. Обновление — `--update-baseline`, отчёт — `--json`.
+
+BenchmarkDotNet появится как режим подробной статистики (распределение, доверительные интервалы), когда понадобится разбирать отдельную сцену; гейтом он быть не может: на общем раннере его шум не укладывается в 10%.
 
 ---
 
@@ -239,10 +243,10 @@ Git LFS — точечно, только для тяжёлых исходник�
 
 | Workflow | Триггер | Что делает |
 |---|---|---|
-| `ci.yml` | Каждый PR и push в main | Restore, build, тесты, `dotnet format --verify-no-changes`, анализаторы |
+| `ci.yml` | Каждый PR и push в main | Restore, build, тесты, бюджеты бенчмарков, `dotnet format --verify-no-changes`, анализаторы |
 | `abi.yml` | PR, меняющий `Engine.Contracts` | Считает хеш поверхности, сравнивает с базой; без метки `abi-change` и ссылки на ADR — красный |
 | `golden.yml` | PR в графику и рендер | Рендерит сцены на WARP, сравнивает с эталонами, при расхождении кладёт диффы в артефакты |
-| `bench.yml` | Ночью и по метке `bench` | Прогон бенчмарков, сравнение с базовой линией |
+| `bench.yml` | Ночью и по метке `bench` | План: длинный прогон и публикация отчёта о распределении; гейт бюджета уже стоит в `ci.yml` |
 | `release.yml` | Тег `v*` | Пакеты в NuGet, GitHub Release, архив редактора и сэмплов |
 
 Раннеры — `windows-latest`: движок в v1 всё равно привязан к D3D11, а Linux-сборка ядра без графики даёт ложное чувство поддержки. Кросс-платформенность появится вместе с Vulkan-бэкендом.

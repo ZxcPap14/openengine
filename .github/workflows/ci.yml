@@ -30,5 +30,16 @@ jobs:
       - name: Test
         run: dotnet test OpenEngine.sln -c Release --no-build
 
+      - name: Benchmark budgets
+        run: dotnet run --project benchmarks/Engine.Benchmarks -c Release --no-build -- --json artifacts/benchmarks/report.json
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmarks
+          path: artifacts/benchmarks/report.json
+          if-no-files-found: warn
+
       - name: Format
         run: dotnet format OpenEngine.sln --verify-no-changes --no-restore

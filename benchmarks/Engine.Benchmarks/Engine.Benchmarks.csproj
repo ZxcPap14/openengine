@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenEngine.Benchmarks</RootNamespace>
+    <AssemblyName>Engine.Benchmarks</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Engine.Core\Engine.Core.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Graphics\Engine.Graphics.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Runtime\Engine.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

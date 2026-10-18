@@ -1,0 +1,72 @@
+{
+  "comment": "Gates for benchmarks/Engine.Benchmarks. time is per iteration, bytes is allocation per iteration. budget is the hard ceiling, absoluteTolerance is slack that absorbs timer noise on top of the baseline regression check.",
+  "regressionTolerance": 0.10,
+  "metrics": {
+    "ecs.update.10k": {
+      "unit": "ms",
+      "budget": 4.0,
+      "absoluteTolerance": 0.005,
+      "source": "manifest 9: all systems together <= 4 ms at 10 000 entities"
+    },
+    "ecs.update.10k.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "manifest 9: 0 bytes allocated in a steady frame"
+    },
+    "ecs.update.100k": {
+      "unit": "ms",
+      "budget": 10.0,
+      "absoluteTolerance": 0.05,
+      "source": "internal ceiling: four times the 10k budget, keeps 100k usable until instancing lands"
+    },
+    "ecs.update.100k.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "manifest 9: 0 bytes allocated in a steady frame"
+    },
+    "sprites.build.10k": {
+      "unit": "ms",
+      "budget": 2.0,
+      "absoluteTolerance": 0.02,
+      "source": "manifest 9: 10 000 sprites in one draw call, measured 0.63 ms end to end"
+    },
+    "sprites.build.50k": {
+      "unit": "ms",
+      "budget": 8.0,
+      "absoluteTolerance": 0.05,
+      "source": "manifest 9: 50 000 sprites per frame"
+    },
+    "sprites.draws.50k": {
+      "unit": "count",
+      "budget": 4,
+      "absoluteTolerance": 0,
+      "source": "16-bit indices split 50 000 sprites into four batches; manifest target is 1 draw call, tracked as the instancing step"
+    },
+    "frame.cpu.10k": {
+      "unit": "ms",
+      "budget": 16.6,
+      "absoluteTolerance": 0.03,
+      "source": "manifest 9: a frame at 60 FPS; CPU part only, no present"
+    },
+    "frame.cpu.10k.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "manifest 9: 0 bytes allocated in a steady frame"
+    },
+    "scene.save.10k": {
+      "unit": "ms",
+      "budget": 20.0,
+      "absoluteTolerance": 0.1,
+      "source": "internal ceiling: saving 10 000 entities must not stall a frame for long"
+    },
+    "scene.load.10k": {
+      "unit": "ms",
+      "budget": 60.0,
+      "absoluteTolerance": 1.0,
+      "source": "internal ceiling: a load screen may take tens of milliseconds, a frame may not"
+    }
+  }
+}

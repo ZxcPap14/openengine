@@ -2,13 +2,15 @@
 
 Модульный 2D-движок на C#: ECS-ядро, заменяемые подсистемы (физика, рендер, звук, ввод, UI), скрипты на Lua, загрузка модулей через манифест и `AssemblyLoadContext`.
 
-**Статус:** M1 в работе. Готовы контракты, загрузчик модулей, headless-цикл и CPU-конвейер рендера (камера, сортировка, батчинг, null-устройство). Окно и бэкенд D3D11 — следующий шаг; движок пока не рисует.
+**Статус:** M1 закрыт, M2 в работе. Готовы контракты, загрузчик модулей, headless-цикл, ECS, сцены v2, тайлмапы и анимация, окно Win32, рендер D3D11, ввод и golden-тесты на WARP. Дальше — физика, звук, UI и платформер.
 
 ## Документация
 
 - [Манифест](manifest.md) — что строим и что вычеркнуто.
 - [Технический дизайн](docs/design.md) — архитектура, порядок работ.
 - [Структура и среда](docs/project-structure.md) — где что лежит, чем собираем.
+- [Статус](docs/status.md) — вехи, замеры, отклонения от плана.
+- [Формат сцен](docs/scene-format.md) — бинарный формат v2, миграции и чужие компоненты.
 
 ## Сборка
 
@@ -18,10 +20,13 @@
 dotnet build
 dotnet test
 
-# ���������� �������: [����������] [������]
+# Посмотреть спрайты: [количество] [кадров]
 dotnet run --project samples/HelloSprite -- 10000 120
 
-# ���������������� golden-������ (������ ���������)
+# Бюджеты: падает при выходе за бюджет или при регрессии больше 10%
+dotnet run -c Release --project benchmarks/Engine.Benchmarks
+
+# Перегенерировать golden-эталон (только осознанно)
 $env:OE_UPDATE_GOLDEN = "1"; dotnet test tests/Engine.Graphics.D3D11.Tests
 ```
 
@@ -30,9 +35,11 @@ $env:OE_UPDATE_GOLDEN = "1"; dotnet test tests/Engine.Graphics.D3D11.Tests
 ## Структура
 
 ```
-src/        Engine.Math, Engine.Contracts, Engine.Modules, Engine.Runtime
-tests/      тесты и фикстуры-модули
-docs/       дизайн, структура, ADR
+src/          Engine.Math, Engine.Contracts, Engine.Modules, Engine.Runtime, ядро и подсистемы
+samples/      HelloClear, HelloSprite, HelloEcs, HelloTiles
+tests/        тесты и фикстуры-модули
+benchmarks/   сценарии, бюджеты и базовая линия
+docs/         дизайн, структура, статус, ADR
 ```
 
 ## Лицензия
