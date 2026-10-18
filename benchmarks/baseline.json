@@ -1,6 +1,30 @@
 {
   "note": "Medians captured per machine signature. A signature is the processor identifier plus the logical core count. Compare only runs whose signature has an entry here; refresh with --update-baseline.",
   "machines": {
+    "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD | 2 cores": {
+      "capturedAt": "2026-10-18T22:39:32.9142853+00:00",
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "Microsoft Windows 10.0.26100",
+      "metrics": {
+        "ecs.update.100k": 0.6472,
+        "ecs.update.100k.alloc": 0,
+        "ecs.update.10k": 0.0618,
+        "ecs.update.10k.alloc": 0,
+        "frame.cpu.10k": 0.3329,
+        "frame.cpu.10k.alloc": 0,
+        "frame.sprites.10k": 10000,
+        "scene.load.10k": 32.1487,
+        "scene.load.10k.alloc": 43454838.4,
+        "scene.save.10k": 2.5133,
+        "scene.save.10k.alloc": 1666843.2308,
+        "sprites.build.10k": 0.188,
+        "sprites.build.10k.alloc": 0,
+        "sprites.build.50k": 1.0971,
+        "sprites.build.50k.alloc": 0,
+        "sprites.draws.10k": 1,
+        "sprites.draws.50k": 4
+      }
+    },
     "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD | 12 cores": {
       "capturedAt": "2026-10-18T22:36:17.7128655\u002B00:00",
       "runtime": ".NET 10.0.13",
