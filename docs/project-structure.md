@@ -77,6 +77,7 @@ Pap14DEV/
 │  ├─ Engine.Graphics.D3D11.Tests/  # golden images на WARP
 │  ├─ Engine.Platform.Windows.Tests/ # ввод без окна
 │  ├─ Engine.Modules.Tests/     # загрузка и отказ по ABI
+│  ├─ Engine.Benchmarks.Tests/  # логика гейта бюджетов
 │  ├─ Engine.Physics.Conformance/  # общий пакет для всех реализаций физики (план)
 │  └─ GoldenImages/             # эталонные BMP
 ├─ tools/
@@ -231,6 +232,7 @@ Git LFS — точечно, только для тяжёлых исходник�
 | `Engine.Graphics.Tests` | Извлечение, сортировка, батчинг | Null-устройство |
 | `Engine.Physics.Conformance` | Общий пакет сценариев для любой физики | Учитывает `capabilities` |
 | `Engine.Modules.Abi.Tests` | Загрузка, отказ по ABI и хешу, зависимости | Собирает тестовые модули |
+| `Engine.Benchmarks.Tests` | Гейт бюджетов: бюджет, регрессия, единицы, базовая линия | Без замера, только логика гейта |
 | `GoldenImages` | Пиксельные эталоны | WARP, детерминированный растеризатор |
 
 Бенчмарки — отдельный проект, не тесты: `dotnet run -c Release --project benchmarks/Engine.Benchmarks`. Сценарий калибрует число итераций, прогревает код и сообщает медиану времени на итерацию и аллокации. Гейт двойной: абсолютный бюджет из `benchmarks/budgets.json` (числа §9 манифеста) и регрессия больше 10% к `benchmarks/baseline.json`. Базовая линия хранится по подписи машины, потому что общий CI-раннер и рабочая машина — разные скорости; на незнакомой подписи гейт регрессии пропускается и проверяются только бюджеты. Обновление — `--update-baseline`, отчёт — `--json`.

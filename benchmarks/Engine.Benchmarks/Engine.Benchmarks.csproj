@@ -14,4 +14,8 @@
     <ProjectReference Include="..\..\src\Engine.Runtime\Engine.Runtime.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Engine.Benchmarks.Tests" />
+  </ItemGroup>
+
 </Project>
