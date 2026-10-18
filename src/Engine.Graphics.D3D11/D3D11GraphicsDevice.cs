@@ -18,6 +18,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private const uint SdkVersion = 7;
     private const int SpriteStride = 32;
     private const int InitialSpriteCapacity = 1024;
+    private const int BufferRingSize = 3;
 
     private static readonly nint PositionSemantic = Marshal.StringToHGlobalAnsi("POSITION");
     private static readonly nint UvSemantic = Marshal.StringToHGlobalAnsi("TEXCOORD");
@@ -36,8 +37,9 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private ID3D11PixelShader* _pixelShader;
     private ID3D11InputLayout* _inputLayout;
     private ID3D11Buffer* _cameraBuffer;
-    private ID3D11Buffer* _vertexBuffer;
-    private ID3D11Buffer* _indexBuffer;
+    private readonly nint[] _vertexBuffers = new nint[3];
+    private readonly nint[] _indexBuffers = new nint[3];
+    private int _bufferIndex;
     private ID3D11SamplerState* _sampler;
     private ID3D11BlendState* _blendState;
     private ID3D11Texture2D* _offscreenTexture;
@@ -115,6 +117,9 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     /// <inheritdoc />
     public void BeginFrame(Vector4 clearColor)
     {
+        // Rotate the dynamic buffer ring so Map never touches a buffer the GPU may still read.
+        _bufferIndex = (_bufferIndex + 1) % _vertexBuffers.Length;
+
         var viewport = new Viewport
         {
             TopLeftX = 0,
@@ -296,8 +301,17 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
 
         Release(_blendState);
         Release(_sampler);
-        Release(_indexBuffer);
-        Release(_vertexBuffer);
+
+        foreach (var buffer in _vertexBuffers)
+        {
+            ReleasePointer((ID3D11Buffer*)buffer);
+        }
+
+        foreach (var buffer in _indexBuffers)
+        {
+            ReleasePointer((ID3D11Buffer*)buffer);
+        }
+
         Release(_cameraBuffer);
         Release(_inputLayout);
         Release(_pixelShader);
@@ -307,6 +321,15 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         Release(_swapChain);
         Release(_context);
         Release(_device);
+    }
+
+    private static void ReleasePointer<T>(T* pointer)
+        where T : unmanaged
+    {
+        if (pointer is not null)
+        {
+            ((IUnknown*)pointer)->Release();
+        }
     }
 
     private static void Release<T>(T* pointer)
@@ -547,20 +570,26 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
             return;
         }
 
-        Release(_vertexBuffer);
-        Release(_indexBuffer);
-        _vertexBuffer = null;
-        _indexBuffer = null;
+        for (var i = 0; i < _vertexBuffers.Length; i++)
+        {
+            ReleasePointer((ID3D11Buffer*)_vertexBuffers[i]);
+            ReleasePointer((ID3D11Buffer*)_indexBuffers[i]);
+            _vertexBuffers[i] = 0;
+            _indexBuffers[i] = 0;
+        }
 
         _vertexCapacity = System.Math.Max(neededVertices, _vertexCapacity * 2);
         _indexCapacity = System.Math.Max(neededIndices, _indexCapacity * 2);
 
-        ID3D11Buffer* vertexBuffer = null;
-        ID3D11Buffer* indexBuffer = null;
-        CreateDynamicBuffer((uint)(_vertexCapacity * SpriteStride), (uint)BindFlag.VertexBuffer, &vertexBuffer);
-        CreateDynamicBuffer((uint)(_indexCapacity * sizeof(ushort)), (uint)BindFlag.IndexBuffer, &indexBuffer);
-        _vertexBuffer = vertexBuffer;
-        _indexBuffer = indexBuffer;
+        for (var i = 0; i < _vertexBuffers.Length; i++)
+        {
+            ID3D11Buffer* vertexBuffer = null;
+            ID3D11Buffer* indexBuffer = null;
+            CreateDynamicBuffer((uint)(_vertexCapacity * SpriteStride), (uint)BindFlag.VertexBuffer, &vertexBuffer);
+            CreateDynamicBuffer((uint)(_indexCapacity * sizeof(ushort)), (uint)BindFlag.IndexBuffer, &indexBuffer);
+            _vertexBuffers[i] = (nint)vertexBuffer;
+            _indexBuffers[i] = (nint)indexBuffer;
+        }
     }
 
     private void CreateDynamicBuffer(uint byteWidth, uint bindFlags, ID3D11Buffer** buffer)
@@ -582,23 +611,26 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     {
         MappedSubresource mapped;
 
+        var vertexBuffer = (ID3D11Buffer*)_vertexBuffers[_bufferIndex];
+        var indexBuffer = (ID3D11Buffer*)_indexBuffers[_bufferIndex];
+
         var vertexCount = spriteCount * 4;
-        ThrowIfFailed(_context->Map((ID3D11Resource*)_vertexBuffer, 0, Map.WriteDiscard, 0, &mapped), "Map(vertices)");
+        ThrowIfFailed(_context->Map((ID3D11Resource*)vertexBuffer, 0, Map.WriteDiscard, 0, &mapped), "Map(vertices)");
         fixed (SpriteVertex* source = _vertices)
         {
             Buffer.MemoryCopy(source, mapped.PData, _vertexCapacity * SpriteStride, vertexCount * SpriteStride);
         }
 
-        _context->Unmap((ID3D11Resource*)_vertexBuffer, 0);
+        _context->Unmap((ID3D11Resource*)vertexBuffer, 0);
 
         var indexCount = spriteCount * 6;
-        ThrowIfFailed(_context->Map((ID3D11Resource*)_indexBuffer, 0, Map.WriteDiscard, 0, &mapped), "Map(indices)");
+        ThrowIfFailed(_context->Map((ID3D11Resource*)indexBuffer, 0, Map.WriteDiscard, 0, &mapped), "Map(indices)");
         fixed (ushort* source = _indices)
         {
             Buffer.MemoryCopy(source, mapped.PData, _indexCapacity * sizeof(ushort), indexCount * sizeof(ushort));
         }
 
-        _context->Unmap((ID3D11Resource*)_indexBuffer, 0);
+        _context->Unmap((ID3D11Resource*)indexBuffer, 0);
     }
 
     private void BindPipeline(Matrix4x4 viewProjection)
@@ -620,12 +652,12 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         *(Matrix4x4*)mapped.PData = viewProjection;
         _context->Unmap((ID3D11Resource*)_cameraBuffer, 0);
 
-        var vertexBuffer = _vertexBuffer;
+        var vertexBuffer = (ID3D11Buffer*)_vertexBuffers[_bufferIndex];
         uint stride = SpriteStride;
         uint offset = 0;
         _context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
 
-        var indexBuffer = _indexBuffer;
+        var indexBuffer = (ID3D11Buffer*)_indexBuffers[_bufferIndex];
         _context->IASetIndexBuffer(indexBuffer, Format.FormatR16Uint, 0);
     }
 
