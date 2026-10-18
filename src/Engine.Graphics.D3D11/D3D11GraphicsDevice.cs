@@ -40,7 +40,10 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private ID3D11Buffer* _indexBuffer;
     private ID3D11SamplerState* _sampler;
     private ID3D11BlendState* _blendState;
+    private ID3D11Texture2D* _offscreenTexture;
+    private ID3D11Texture2D* _stagingTexture;
     private nint _windowHandle;
+    private bool _headless;
 
     private SpriteVertex[] _vertices = new SpriteVertex[InitialSpriteCapacity * 4];
     private ushort[] _indices = new ushort[InitialSpriteCapacity * 6];
@@ -48,19 +51,29 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private int _indexCapacity;
     private int _nextTextureId = 1;
 
-    /// <summary>Creates a device for the given window handle.</summary>
-    public D3D11GraphicsDevice(nint windowHandle, int width, int height)
+    /// <summary>Creates a device for the given window handle. A zero handle creates a headless device.</summary>
+    public D3D11GraphicsDevice(nint windowHandle, int width, int height, bool forceSoftware = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
 
         _windowHandle = windowHandle;
+        _headless = windowHandle == 0;
         Width = width;
         Height = height;
 
-        CreateDevice();
-        CreateSwapChain();
-        CreateRenderTarget();
+        CreateDevice(forceSoftware);
+
+        if (_headless)
+        {
+            CreateOffscreenTarget();
+        }
+        else
+        {
+            CreateSwapChain();
+            CreateRenderTarget();
+        }
+
         CreatePipeline();
         WhiteTexture = CreateTexture(1, 1, new byte[] { 255, 255, 255, 255 });
     }
@@ -215,7 +228,61 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     }
 
     /// <inheritdoc />
-    public void EndFrame() => ThrowIfFailed(_swapChain->Present(1, 0), "Present");
+    public void EndFrame()
+    {
+        if (_headless)
+        {
+            return;
+        }
+
+        ThrowIfFailed(_swapChain->Present(1, 0), "Present");
+    }
+
+    /// <summary>
+    /// Copies the offscreen render target into RGBA8. Only valid for a headless device.
+    /// </summary>
+    public void ReadPixels(Span<byte> rgba)
+    {
+        if (!_headless)
+        {
+            throw new InvalidOperationException("ReadPixels is only available for a headless device.");
+        }
+
+        var required = Width * Height * 4;
+        if (rgba.Length < required)
+        {
+            throw new ArgumentException("Destination buffer is smaller than the target.", nameof(rgba));
+        }
+
+        EnsureStagingTexture();
+        _context->CopyResource((ID3D11Resource*)_stagingTexture, (ID3D11Resource*)_offscreenTexture);
+
+        MappedSubresource mapped;
+        ThrowIfFailed(_context->Map((ID3D11Resource*)_stagingTexture, 0, Map.Read, 0, &mapped), "Map(staging)");
+        try
+        {
+            var source = (byte*)mapped.PData;
+            var pitch = (int)mapped.RowPitch;
+
+            for (var y = 0; y < Height; y++)
+            {
+                var row = source + (y * pitch);
+                var target = rgba.Slice(y * Width * 4, Width * 4);
+
+                for (var x = 0; x < Width; x++)
+                {
+                    target[(x * 4) + 0] = row[(x * 4) + 2];
+                    target[(x * 4) + 1] = row[(x * 4) + 1];
+                    target[(x * 4) + 2] = row[(x * 4) + 0];
+                    target[(x * 4) + 3] = row[(x * 4) + 3];
+                }
+            }
+        }
+        finally
+        {
+            _context->Unmap((ID3D11Resource*)_stagingTexture, 0);
+        }
+    }
 
     /// <inheritdoc />
     public void Dispose()
@@ -254,7 +321,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private ID3D11ShaderResourceView* ResolveTexture(TextureHandle handle) =>
         _textures.TryGetValue(handle.Id, out var view) ? (ID3D11ShaderResourceView*)view : (ID3D11ShaderResourceView*)_textures[WhiteTexture.Id];
 
-    private void CreateDevice()
+    private void CreateDevice(bool forceSoftware)
     {
         D3DFeatureLevel* levels = stackalloc D3DFeatureLevel[2];
         levels[0] = D3DFeatureLevel.Level110;
@@ -264,7 +331,10 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         ID3D11DeviceContext* context = null;
         D3DFeatureLevel actual;
 
-        var result = CreateDeviceWith(D3DDriverType.Hardware, levels, &device, &actual, &context);
+        var result = forceSoftware
+            ? -1
+            : CreateDeviceWith(D3DDriverType.Hardware, levels, &device, &actual, &context);
+
         if (result < 0)
         {
             IsSoftware = true;
@@ -574,6 +644,74 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         using var memory = new MemoryStream();
         stream.CopyTo(memory);
         return memory.ToArray();
+    }
+
+    private void CreateOffscreenTarget()
+    {
+        var description = new Texture2DDesc
+        {
+            Width = (uint)Width,
+            Height = (uint)Height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.FormatB8G8R8A8Unorm,
+            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
+            Usage = Usage.Default,
+            BindFlags = (uint)BindFlag.RenderTarget,
+            CPUAccessFlags = 0,
+            MiscFlags = 0,
+        };
+
+        ID3D11Texture2D* texture = null;
+        ThrowIfFailed(_device->CreateTexture2D(&description, null, &texture), "CreateTexture2D(offscreen)");
+        _offscreenTexture = texture;
+
+        ID3D11RenderTargetView* view = null;
+        ThrowIfFailed(
+            _device->CreateRenderTargetView((ID3D11Resource*)(void*)texture, null, &view),
+            "CreateRenderTargetView(offscreen)");
+        _renderTargetView = view;
+    }
+
+    private void EnsureStagingTexture()
+    {
+        if (_stagingTexture is not null)
+        {
+            return;
+        }
+
+        var description = new Texture2DDesc
+        {
+            Width = (uint)Width,
+            Height = (uint)Height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.FormatB8G8R8A8Unorm,
+            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
+            Usage = Usage.Staging,
+            BindFlags = 0,
+            CPUAccessFlags = (uint)CpuAccessFlag.Read,
+            MiscFlags = 0,
+        };
+
+        ID3D11Texture2D* texture = null;
+        ThrowIfFailed(_device->CreateTexture2D(&description, null, &texture), "CreateTexture2D(staging)");
+        _stagingTexture = texture;
+    }
+
+    private void ReleaseOffscreen()
+    {
+        if (_stagingTexture is not null)
+        {
+            _stagingTexture->Release();
+            _stagingTexture = null;
+        }
+
+        if (_offscreenTexture is not null)
+        {
+            _offscreenTexture->Release();
+            _offscreenTexture = null;
+        }
     }
 
     private void ReleaseRenderTarget()

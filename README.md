@@ -17,6 +17,12 @@
 ```
 dotnet build
 dotnet test
+
+# Посмотреть спрайты: [количество] [кадров]
+dotnet run --project samples/HelloSprite -- 10000 120
+
+# Перегенерировать golden-эталон (только осознанно)
+$env:OE_UPDATE_GOLDEN = "1"; dotnet test tests/Engine.Graphics.D3D11.Tests
 ```
 
 Р’СЃРµ Р°СЂС‚РµС„Р°РєС‚С‹ СЃР±РѕСЂРєРё РїРѕРїР°РґР°СЋС‚ РІ `artifacts/` вЂ” РµРґРёРЅР°СЏ РїР°РїРєР° РІРјРµСЃС‚Рѕ `bin/obj` РїРѕ РїСЂРѕРµРєС‚Р°Рј.

@@ -27,10 +27,10 @@ public sealed class SpriteBatcher
     public const int MaxVerticesPerBatch = ushort.MaxValue;
 
     private readonly List<SpriteBatchRange> _batches = [];
-    private readonly OrderComparer _comparer = new();
 
     private SpriteInstance[] _sprites = [];
     private int[] _order = [];
+    private ulong[] _keys = [];
 
     /// <summary>
     /// Builds vertices and indices for as many sprites as fit into the provided buffers.
@@ -55,10 +55,12 @@ public sealed class SpriteBatcher
         for (var i = 0; i < count; i++)
         {
             _order[i] = i;
+            _keys[i] = MakeKey(_sprites[i]);
         }
 
-        _comparer.Sprites = _sprites;
-        Array.Sort(_order, 0, count, _comparer);
+        // Sorting parallel key and index arrays avoids delegate and interface dispatch per
+        // comparison; the key packs the texture first and the depth bits second.
+        Array.Sort(_keys, _order, 0, count);
 
         var vertexOffset = 0;
         var indexOffset = 0;
@@ -93,14 +95,33 @@ public sealed class SpriteBatcher
         return CollectionsMarshal.AsSpan(_batches);
     }
 
+    private static ulong MakeKey(in SpriteInstance sprite)
+    {
+        var texture = unchecked((uint)(sprite.Texture.Id + 1));
+        return ((ulong)texture << 32) | FloatToOrderedBits(sprite.Depth);
+    }
+
+    /// <summary>Maps a float to an unsigned integer that preserves the total order.</summary>
+    private static uint FloatToOrderedBits(float value)
+    {
+        var bits = BitConverter.SingleToUInt32Bits(value);
+        return (bits & 0x8000_0000u) != 0 ? ~bits : bits | 0x8000_0000u;
+    }
+
     private static void WriteQuad(
         in SpriteInstance sprite,
         Span<SpriteVertex> quad,
         Span<ushort> indexQuad,
         ushort baseVertex)
     {
-        var cos = System.MathF.Cos(sprite.Rotation);
-        var sin = System.MathF.Sin(sprite.Rotation);
+        var cos = 1f;
+        var sin = 0f;
+
+        if (sprite.Rotation != 0f)
+        {
+            cos = System.MathF.Cos(sprite.Rotation);
+            sin = System.MathF.Sin(sprite.Rotation);
+        }
 
         var left = -sprite.Origin.X;
         var top = -sprite.Origin.Y;
@@ -134,25 +155,10 @@ public sealed class SpriteBatcher
         {
             _order = new int[count];
         }
-    }
 
-    private sealed class OrderComparer : IComparer<int>
-    {
-        public SpriteInstance[] Sprites { get; set; } = [];
-
-        public int Compare(int x, int y)
+        if (_keys.Length < count)
         {
-            var first = Sprites[x];
-            var second = Sprites[y];
-
-            var byTexture = first.Texture.Id.CompareTo(second.Texture.Id);
-            if (byTexture != 0)
-            {
-                return byTexture;
-            }
-
-            var byDepth = first.Depth.CompareTo(second.Depth);
-            return byDepth != 0 ? byDepth : x.CompareTo(y);
+            _keys = new ulong[count];
         }
     }
 }
