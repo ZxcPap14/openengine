@@ -9,12 +9,28 @@ public static class SceneReader
     /// <summary>Reads a scene into the world.</summary>
     /// <param name="stream">Source stream; left open.</param>
     /// <param name="world">World to fill; it may already contain entities.</param>
-    /// <returns>What the load produced, including components it had to skip.</returns>
-    public static SceneLoadReport Read(Stream stream, World world)
+    /// <returns>The load report plus the scene-id to entity mapping.</returns>
+    public static SceneReadResult Read(Stream stream, World world)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(world);
 
+        var prepared = SceneMigration.Upgrade(stream);
+        try
+        {
+            return ReadCurrent(prepared, world);
+        }
+        finally
+        {
+            if (!ReferenceEquals(prepared, stream))
+            {
+                prepared.Dispose();
+            }
+        }
+    }
+
+    private static SceneReadResult ReadCurrent(Stream stream, World world)
+    {
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
 
         var magic = reader.ReadBytes(SceneFormat.Magic.Length);
@@ -27,7 +43,7 @@ public static class SceneReader
         if (version != SceneFormat.CurrentVersion)
         {
             throw new SceneFormatException(
-                $"Scene version {version} cannot be read; this build writes version {SceneFormat.CurrentVersion}.");
+                $"Scene version {version} survived migration; this build expects {SceneFormat.CurrentVersion}.");
         }
 
         var typeCount = reader.ReadInt32();
@@ -36,7 +52,7 @@ public static class SceneReader
             throw new SceneFormatException($"Type table size {typeCount} is out of range.");
         }
 
-        var knownTypes = new Dictionary<int, int>(typeCount);
+        var declared = new Dictionary<int, (int Size, ulong Hash, string Name)>(typeCount);
         for (var i = 0; i < typeCount; i++)
         {
             var id = reader.ReadInt32();
@@ -45,19 +61,14 @@ public static class SceneReader
             var name = reader.ReadString();
 
             var info = ComponentRegistry.GetInfo(id);
-            if (info is null)
-            {
-                continue;
-            }
-
-            if (info.Size != size || info.LayoutHash != layoutHash)
+            if (info is not null && (info.Size != size || info.LayoutHash != layoutHash))
             {
                 throw new SceneFormatException(
                     $"Component {name} (id {id}) changed layout: file has size {size} hash {layoutHash:x}, " +
                     $"this build has size {info.Size} hash {info.LayoutHash:x}.");
             }
 
-            knownTypes.Add(id, size);
+            declared[id] = (size, layoutHash, name);
         }
 
         var entityCount = reader.ReadInt32();
@@ -66,15 +77,32 @@ public static class SceneReader
             throw new SceneFormatException($"Entity count {entityCount} is negative.");
         }
 
+        var entities = new Dictionary<int, Entity>(entityCount);
+        var sceneIds = new Dictionary<Entity, int>(entityCount);
         var skipped = new SortedSet<int>();
+        var unknown = new List<SceneUnknownComponent>();
         var buffer = new byte[SceneFormat.MaxComponentSize];
         var componentCount = 0;
 
         for (var i = 0; i < entityCount; i++)
         {
+            var sceneId = reader.ReadInt32();
+            if (sceneId <= 0)
+            {
+                throw new SceneFormatException($"Entity {i} has invalid scene id {sceneId}.");
+            }
+
+            if (entities.ContainsKey(sceneId))
+            {
+                throw new SceneFormatException($"Scene id {sceneId} appears twice.");
+            }
+
             var entity = world.Create();
+            entities[sceneId] = entity;
+            sceneIds[entity] = sceneId;
+
             var components = reader.ReadInt32();
-            if (components < 0 || components > ComponentRegistry.MaxComponents)
+            if (components < 0 || components > ComponentRegistry.MaxComponents + 1)
             {
                 throw new SceneFormatException($"Entity {i} declares {components} components.");
             }
@@ -94,10 +122,18 @@ public static class SceneReader
                     throw new SceneFormatException($"Scene ended inside component {id} of entity {i}.");
                 }
 
-                if (!knownTypes.ContainsKey(id))
+                var info = ComponentRegistry.GetInfo(id);
+                if (info is null)
                 {
                     skipped.Add(id);
+                    unknown.Add(new SceneUnknownComponent(sceneId, id, buffer.AsSpan(0, size).ToArray()));
                     continue;
+                }
+
+                if (info.Size != size)
+                {
+                    throw new SceneFormatException(
+                        $"Component {info.Name} (id {id}) has size {size} in the file, this build expects {info.Size}.");
                 }
 
                 ComponentCodec.Load(id, world, entity, buffer.AsSpan(0, size));
@@ -105,6 +141,8 @@ public static class SceneReader
             }
         }
 
-        return new SceneLoadReport(entityCount, componentCount, [.. skipped]);
+        _ = declared;
+        var report = new SceneLoadReport(entityCount, componentCount, [.. skipped], sceneIds, unknown);
+        return new SceneReadResult(report, entities);
     }
 }

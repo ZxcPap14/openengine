@@ -1,10 +1,16 @@
+using OpenEngine.Core.ECS;
+
 namespace OpenEngine.Core.Scenes;
 
 /// <summary>Binary scene format constants.</summary>
 public static class SceneFormat
 {
     /// <summary>Current format version; bumped when the layout changes.</summary>
-    public const int CurrentVersion = 1;
+    /// <remarks>Version 2 added a stable scene id per entity.</remarks>
+    public const int CurrentVersion = 2;
+
+    /// <summary>Oldest version the reader can still upgrade.</summary>
+    public const int OldestVersion = 1;
 
     /// <summary>File signature, four ASCII bytes.</summary>
     public static ReadOnlySpan<byte> Magic => "OESC"u8;
@@ -29,8 +35,31 @@ public sealed class SceneFormatException : Exception
     }
 }
 
+/// <summary>Raw bytes of a component this build does not know, kept so a re-save does not lose them.</summary>
+/// <param name="ComponentId">Component id from the file.</param>
+/// <param name="Data">Component bytes.</param>
+public sealed record RawComponentRecord(int ComponentId, byte[] Data);
+
+/// <summary>A component that belongs to a scene entity this build could not interpret.</summary>
+/// <param name="SceneId">Stable scene id of the entity.</param>
+/// <param name="ComponentId">Component id from the file.</param>
+/// <param name="Data">Component bytes.</param>
+public sealed record SceneUnknownComponent(int SceneId, int ComponentId, byte[] Data);
+
 /// <summary>What a scene load produced.</summary>
 /// <param name="EntityCount">Entities created in the world.</param>
 /// <param name="ComponentCount">Components applied.</param>
 /// <param name="SkippedComponentIds">Component ids kept in the file but unknown to this build.</param>
-public sealed record SceneLoadReport(int EntityCount, int ComponentCount, IReadOnlyList<int> SkippedComponentIds);
+/// <param name="SceneIds">Stable scene id of each created entity.</param>
+/// <param name="Unknown">Raw components that were skipped and can be written back.</param>
+public sealed record SceneLoadReport(
+    int EntityCount,
+    int ComponentCount,
+    IReadOnlyList<int> SkippedComponentIds,
+    IReadOnlyDictionary<Entity, int> SceneIds,
+    IReadOnlyList<SceneUnknownComponent> Unknown);
+
+/// <summary>Result of reading a scene: the report plus the id mapping used to build it.</summary>
+/// <param name="Report">Summary of the load.</param>
+/// <param name="Entities">Scene id to created entity.</param>
+public sealed record SceneReadResult(SceneLoadReport Report, IReadOnlyDictionary<int, Entity> Entities);

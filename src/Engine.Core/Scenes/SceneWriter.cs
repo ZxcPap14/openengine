@@ -8,20 +8,42 @@ namespace OpenEngine.Core.Scenes;
 /// component bytes.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The type table carries the id, the size and the layout hash of every component, so a scene
 /// written by a build with a different component layout is rejected with a clear error instead of
 /// being read as garbage. Component order inside an entity follows the archetype, which is sorted
 /// by id and therefore stable.
+/// </para>
+/// <para>
+/// Every entity gets a stable scene id. A <see cref="SceneStore"/> keeps the ids of loaded
+/// entities, so saving the same world twice produces the same ids and references between entities
+/// can survive a save/load cycle.
+/// </para>
 /// </remarks>
 public static class SceneWriter
 {
-    /// <summary>Writes the world to a stream.</summary>
+    /// <summary>Writes the world with freshly assigned scene ids.</summary>
     /// <param name="world">World to save.</param>
     /// <param name="stream">Destination stream; left open.</param>
-    public static void Write(World world, Stream stream)
+    public static void Write(World world, Stream stream) => Write(world, stream, null, null);
+
+    /// <summary>Writes the world, preserving known scene ids and unknown component bytes.</summary>
+    /// <param name="world">World to save.</param>
+    /// <param name="stream">Destination stream; left open.</param>
+    /// <param name="sceneIds">Known scene id per entity; entities missing here get new ids.</param>
+    /// <param name="extras">Raw components to write back, each tagged with its scene id.</param>
+    /// <param name="assignedOutput">When given, receives the id used for every entity written.</param>
+    public static void Write(
+        World world,
+        Stream stream,
+        IReadOnlyDictionary<Entity, int>? sceneIds,
+        IReadOnlyList<SceneUnknownComponent>? extras,
+        IDictionary<Entity, int>? assignedOutput = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(stream);
+
+        var extrasById = BuildExtrasLookup(extras);
 
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
         writer.Write(SceneFormat.Magic);
@@ -41,14 +63,46 @@ public static class SceneWriter
 
         writer.Write(world.Count);
 
-        Span<byte> buffer = stackalloc byte[SceneFormat.MaxComponentSize];
+        var assigned = new Dictionary<Entity, int>();
+        var used = new HashSet<int>();
+        if (sceneIds is not null)
+        {
+            foreach (var pair in sceneIds)
+            {
+                if (world.IsAlive(pair.Key) && used.Add(pair.Value))
+                {
+                    assigned.Add(pair.Key, pair.Value);
+                }
+            }
+        }
+
+        var nextId = 1;
+        var buffer = new byte[SceneFormat.MaxComponentSize];
+
         foreach (var archetype in world.Archetypes)
         {
             foreach (var chunk in archetype.Chunks)
             {
                 for (var row = 0; row < chunk.Count; row++)
                 {
-                    writer.Write(archetype.ComponentIds.Length);
+                    var entity = chunk.EntityAt(row);
+                    if (!assigned.TryGetValue(entity, out var sceneId))
+                    {
+                        while (used.Contains(nextId))
+                        {
+                            nextId++;
+                        }
+
+                        sceneId = nextId++;
+                        used.Add(sceneId);
+                        assigned.Add(entity, sceneId);
+                    }
+
+                    var extra = extrasById is not null && extrasById.TryGetValue(sceneId, out var list) ? list : [];
+                    assignedOutput?.TryAdd(entity, sceneId);
+                    writer.Write(sceneId);
+                    writer.Write(archetype.ComponentIds.Length + extra.Count);
+
                     foreach (var id in archetype.ComponentIds)
                     {
                         var column = chunk.Column(id)
@@ -62,12 +116,42 @@ public static class SceneWriter
 
                         writer.Write(id);
                         writer.Write(column.Size);
-                        column.WriteBytes(row, buffer[..column.Size]);
-                        writer.Write(buffer[..column.Size]);
+                        column.WriteBytes(row, buffer.AsSpan(0, column.Size));
+                        writer.Write(buffer, 0, column.Size);
+                    }
+
+                    foreach (var record in extra)
+                    {
+                        writer.Write(record.ComponentId);
+                        writer.Write(record.Data.Length);
+                        writer.Write(record.Data);
                     }
                 }
             }
         }
+    }
+
+    private static Dictionary<int, List<SceneUnknownComponent>>? BuildExtrasLookup(
+        IReadOnlyList<SceneUnknownComponent>? extras)
+    {
+        if (extras is null || extras.Count == 0)
+        {
+            return null;
+        }
+
+        var lookup = new Dictionary<int, List<SceneUnknownComponent>>();
+        foreach (var record in extras)
+        {
+            if (!lookup.TryGetValue(record.SceneId, out var list))
+            {
+                list = [];
+                lookup.Add(record.SceneId, list);
+            }
+
+            list.Add(record);
+        }
+
+        return lookup;
     }
 
     private static SortedSet<int> CollectComponentIds(World world)

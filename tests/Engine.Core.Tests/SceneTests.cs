@@ -25,11 +25,11 @@ public sealed class SceneTests
         stream.Position = 0;
 
         var target = new World();
-        var report = SceneReader.Read(stream, target);
+        var result = SceneReader.Read(stream, target);
 
-        Assert.Equal(2, report.EntityCount);
-        Assert.Equal(3, report.ComponentCount);
-        Assert.Empty(report.SkippedComponentIds);
+        Assert.Equal(2, result.Report.EntityCount);
+        Assert.Equal(3, result.Report.ComponentCount);
+        Assert.Empty(result.Report.SkippedComponentIds);
         Assert.Equal(2, target.Count);
 
         var positions = new List<(float X, float Y)>();
@@ -48,16 +48,14 @@ public sealed class SceneTests
     [Fact]
     public void EmptyWorldRoundTripsToEmptyWorld()
     {
-        var source = new World();
-
         using var stream = new MemoryStream();
-        SceneWriter.Write(source, stream);
+        SceneWriter.Write(new World(), stream);
         stream.Position = 0;
 
         var target = new World();
-        var report = SceneReader.Read(stream, target);
+        var result = SceneReader.Read(stream, target);
 
-        Assert.Equal(0, report.EntityCount);
+        Assert.Equal(0, result.Report.EntityCount);
         Assert.Equal(0, target.Count);
     }
 
@@ -80,32 +78,132 @@ public sealed class SceneTests
     }
 
     [Fact]
+    public void EveryEntityGetsAStableSceneId()
+    {
+        var world = new World();
+        world.Add(world.Create(), new Health { Value = 1 });
+        world.Add(world.Create(), new Health { Value = 2 });
+
+        using var stream = new MemoryStream();
+        SceneWriter.Write(world, stream);
+        stream.Position = 0;
+
+        var result = SceneReader.Read(stream, new World());
+
+        Assert.Equal(2, result.Report.SceneIds.Count);
+        Assert.Equal([1, 2], result.Report.SceneIds.Values.Order());
+        Assert.Equal([1, 2], result.Entities.Keys.Order());
+    }
+
+    [Fact]
     public void UnknownComponentIsSkippedAndReported()
     {
-        using var stream = new MemoryStream();
-        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
-        {
-            writer.Write(SceneFormat.Magic);
-            writer.Write(SceneFormat.CurrentVersion);
-            writer.Write(1);
-            writer.Write(60);
-            writer.Write(4);
-            writer.Write(0UL);
-            writer.Write("Ghost");
-            writer.Write(1);
-            writer.Write(1);
-            writer.Write(60);
-            writer.Write(4);
-            writer.Write(new byte[] { 1, 2, 3, 4 });
-        }
+        using var stream = WriteV1(unknownId: 60);
 
-        stream.Position = 0;
         var world = new World();
-        var report = SceneReader.Read(stream, world);
+        var result = SceneReader.Read(stream, world);
 
-        Assert.Equal([60], report.SkippedComponentIds);
-        Assert.Equal(0, report.ComponentCount);
+        Assert.Equal([60], result.Report.SkippedComponentIds);
+        Assert.Equal(0, result.Report.ComponentCount);
         Assert.Equal(1, world.Count);
+        Assert.Single(result.Report.Unknown);
+        Assert.Equal([1, 2, 3, 4], result.Report.Unknown[0].Data);
+    }
+
+    [Fact]
+    public void VersionOneSceneIsMigratedWithSequentialIds()
+    {
+        using var stream = WriteV1(unknownId: null);
+
+        var result = SceneReader.Read(stream, new World());
+
+        Assert.Equal(2, result.Report.EntityCount);
+        Assert.Equal([1, 2], result.Entities.Keys.Order());
+        Assert.NotEqual(result.Entities[1], result.Entities[2]);
+    }
+
+    [Fact]
+    public void StoreKeepsSceneIdsAcrossSaveAndLoad()
+    {
+        var source = new World();
+        source.Add(source.Create(), new Health { Value = 1 });
+        source.Add(source.Create(), new Health { Value = 2 });
+
+        var store = new SceneStore();
+        using var first = new MemoryStream();
+        store.Save(source, first);
+
+        first.Position = 0;
+        var loaded = new World();
+        var result = store.Load(first, loaded);
+        var originalIds = result.Report.SceneIds.ToDictionary(pair => pair.Value, pair => pair.Key);
+
+        using var second = new MemoryStream();
+        store.Save(loaded, second);
+
+        second.Position = 0;
+        var again = new SceneStore().Load(second, new World());
+
+        Assert.Equal(2, again.Report.SceneIds.Count);
+        Assert.Equal(originalIds.Keys.Order(), again.Report.SceneIds.Values.Order());
+    }
+
+    [Fact]
+    public void StoreWritesUnknownComponentsBack()
+    {
+        var store = new SceneStore();
+        using var input = WriteV1(unknownId: 60);
+        var world = new World();
+        var loaded = store.Load(input, world);
+        Assert.Equal([60], loaded.Report.SkippedComponentIds);
+
+        using var output = new MemoryStream();
+        store.Save(world, output);
+
+        output.Position = 0;
+        var again = new SceneStore().Load(output, new World());
+
+        Assert.Equal([60], again.Report.SkippedComponentIds);
+        Assert.Equal([1, 2, 3, 4], again.Report.Unknown[0].Data);
+        Assert.Equal(1, again.Report.EntityCount);
+    }
+
+    [Fact]
+    public void SaveToFileAndLoadInFreshStoreKeepsValues()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"openengine-scene-{Guid.NewGuid():N}.oesc");
+        try
+        {
+            var source = new World();
+            var entity = source.Create();
+            source.Add(entity, new Position { X = 8f, Y = 9f });
+
+            var store = new SceneStore();
+            using (var file = File.Create(path))
+            {
+                store.Save(source, file);
+            }
+
+            Assert.True(new FileInfo(path).Length > 0);
+
+            var target = new World();
+            var fresh = new SceneStore();
+            using (var file = File.OpenRead(path))
+            {
+                var result = fresh.Load(file, target);
+                Assert.Equal(1, result.Report.EntityCount);
+            }
+
+            foreach (var chunk in target.Query<Position>().Chunks())
+            {
+                Assert.Equal(8f, chunk.Get<Position>()[0].X);
+                Assert.Equal(9f, chunk.Get<Position>()[0].Y);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]
@@ -147,6 +245,7 @@ public sealed class SceneTests
             writer.Write("Health");
             writer.Write(1);
             writer.Write(1);
+            writer.Write(1);
             writer.Write(2);
             writer.Write(4);
             writer.Write(new byte[] { 1, 2 });
@@ -180,6 +279,27 @@ public sealed class SceneTests
     }
 
     [Fact]
+    public void DuplicateSceneIdIsRejected()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(SceneFormat.Magic);
+            writer.Write(SceneFormat.CurrentVersion);
+            writer.Write(0);
+            writer.Write(2);
+            writer.Write(5);
+            writer.Write(0);
+            writer.Write(5);
+            writer.Write(0);
+        }
+
+        stream.Position = 0;
+
+        Assert.Throws<SceneFormatException>(() => SceneReader.Read(stream, new World()));
+    }
+
+    [Fact]
     public void JsonExportNamesComponentsAndValues()
     {
         var world = new World();
@@ -193,7 +313,7 @@ public sealed class SceneTests
         Assert.Contains("Health", json);
         Assert.Contains("2.5", json);
         Assert.Contains("42", json);
-        Assert.StartsWith("{\n  \"version\": 1", json);
+        Assert.StartsWith("{\n  \"version\": 2", json);
     }
 
     [Fact]
@@ -202,5 +322,39 @@ public sealed class SceneTests
         var json = SceneJsonExporter.Export(new World());
 
         Assert.Contains("\"entities\": []", json);
+    }
+
+    private static MemoryStream WriteV1(int? unknownId)
+    {
+        var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(SceneFormat.Magic);
+            writer.Write(1);
+
+            if (unknownId is null)
+            {
+                writer.Write(0);
+                writer.Write(2);
+                writer.Write(0);
+                writer.Write(0);
+            }
+            else
+            {
+                writer.Write(1);
+                writer.Write(unknownId.Value);
+                writer.Write(4);
+                writer.Write(0UL);
+                writer.Write("Ghost");
+                writer.Write(1);
+                writer.Write(1);
+                writer.Write(unknownId.Value);
+                writer.Write(4);
+                writer.Write(new byte[] { 1, 2, 3, 4 });
+            }
+        }
+
+        stream.Position = 0;
+        return stream;
     }
 }
