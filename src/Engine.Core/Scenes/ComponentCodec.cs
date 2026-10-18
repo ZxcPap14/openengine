@@ -28,7 +28,7 @@ internal static class ComponentCodec
             var info = ComponentRegistry.GetInfo(id)
                 ?? throw new SceneFormatException($"Component id {id} is not registered.");
             var method = GenericLoad.MakeGenericMethod(info.Type);
-            loader = (Loader)method.CreateDelegate(typeof(Loader));
+            loader = method.CreateDelegate<Loader>();
             Loaders.Add(id, loader);
         }
 
