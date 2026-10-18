@@ -61,8 +61,8 @@ Pap14DEV/
 │  ├─ Engine.Platform.Windows/  # окно, ввод, XInput
 │  ├─ Engine.Graphics/          # камера, батчер, отладочная сетка
 │  ├─ Engine.Graphics.D3D11/    # устройство вывода и спрайтовый пайплайн
-│  ├─ Engine.Physics/           # (план)
-│  ├─ Engine.Physics.Minimal/   # (план)
+│  ├─ Engine.Physics/           # адаптер Aether (план, ADR-12)
+│  ├─ Engine.Physics.Minimal/   # AABB-физика: тела, сенсоры, raycast, события
 │  ├─ Engine.Audio/             # (план)
 │  ├─ Engine.UI/                # (план)
 │  ├─ Engine.Scripting.Lua/     # (план)
@@ -78,7 +78,8 @@ Pap14DEV/
 │  ├─ Engine.Platform.Windows.Tests/ # ввод без окна
 │  ├─ Engine.Modules.Tests/     # загрузка и отказ по ABI
 │  ├─ Engine.Benchmarks.Tests/  # логика гейта бюджетов
-│  ├─ Engine.Physics.Conformance/  # общий пакет для всех реализаций физики (план)
+│  ├─ Engine.Physics.Conformance/  # общий пакет сценариев для любой физики
+│  ├─ Engine.Physics.Minimal.Tests/ # соответствие и специфика AABB-мира
 │  └─ GoldenImages/             # эталонные BMP
 ├─ tools/
 │  └─ ApiHashGen/               # хеш контрактов для CI и манифестов
@@ -233,6 +234,8 @@ Git LFS — точечно, только для тяжёлых исходник�
 | `Engine.Physics.Conformance` | Общий пакет сценариев для любой физики | Учитывает `capabilities` |
 | `Engine.Modules.Abi.Tests` | Загрузка, отказ по ABI и хешу, зависимости | Собирает тестовые модули |
 | `Engine.Benchmarks.Tests` | Гейт бюджетов: бюджет, регрессия, единицы, базовая линия | Без замера, только логика гейта |
+| `Engine.Physics.Conformance` | 21 сценарий для любой физики: тела, сенсоры, слои, raycast, джойнты, детерминизм | Наследуется тестами реализации; возможности уважаются |
+| `Engine.Physics.Minimal.Tests` | Соответствие + валидация и специфика AABB-мира | Без окна и GPU |
 | `GoldenImages` | Пиксельные эталоны | WARP, детерминированный растеризатор |
 
 Бенчмарки — отдельный проект, не тесты: `dotnet run -c Release --project benchmarks/Engine.Benchmarks`. Сценарий калибрует число итераций, прогревает код и сообщает медиану времени на итерацию и аллокации; heap очищается перед каждым замером, чтобы сборка мусора от предыдущей сцены не попадала в следующий. Гейт двойной: абсолютный бюджет из `benchmarks/budgets.json` (числа §9 манифеста) и регрессия больше 10% к `benchmarks/baseline.json`. Базовая линия хранится по подписи машины, потому что общий CI-раннер и рабочая машина — разные скорости; на незнакомой подписи гейт регрессии пропускается и проверяются только бюджеты. Обновление — `--update-baseline`, отчёт — `--json`.

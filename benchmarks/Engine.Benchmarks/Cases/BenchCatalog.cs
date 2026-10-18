@@ -7,6 +7,7 @@ internal static class BenchCatalog
     public const int Small = 10_000;
     public const int Large = 100_000;
     public const int Sprites = 50_000;
+    public const int Bodies = 2_000;
 
     /// <summary>Creates the scenario list in display order.</summary>
     /// <returns>Scenarios.</returns>
@@ -19,5 +20,6 @@ internal static class BenchCatalog
         new FrameCpuBench(Small),
         new SceneSaveBench(Small),
         new SceneLoadBench(Small),
+        new PhysicsStepBench(Bodies),
     ];
 }

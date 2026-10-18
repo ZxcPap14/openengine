@@ -67,6 +67,18 @@
       "budget": 150.0,
       "absoluteTolerance": 20.0,
       "source": "internal ceiling: a load screen may take long, a frame may not. The slowest shared GitHub runner measured 74.6 ms; the load path allocates per entity, so a collection lands inside a sample and the metric is noisier than the others, hence the wide slack"
+    },
+    "physics.step.2k": {
+      "unit": "ms",
+      "budget": 2.0,
+      "absoluteTolerance": 0.2,
+      "source": "manifest 9: 2 ms for 2 000 bodies at 60 Hz"
+    },
+    "physics.step.2k.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "manifest 9: 0 bytes allocated in a steady frame"
     }
   }
 }

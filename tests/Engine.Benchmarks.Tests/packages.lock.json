@@ -98,6 +98,7 @@
         "dependencies": {
           "Engine.Core": "[0.1.0, )",
           "Engine.Graphics": "[0.1.0, )",
+          "Engine.Physics.Minimal": "[0.1.0, )",
           "Engine.Runtime": "[0.1.0, )"
         }
       },
@@ -125,6 +126,12 @@
         "type": "Project"
       },
       "engine.modules": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
+      "engine.physics.minimal": {
         "type": "Project",
         "dependencies": {
           "Engine.Contracts": "[0.1.0, )"

@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Engine.Core\Engine.Core.csproj" />
     <ProjectReference Include="..\..\src\Engine.Graphics\Engine.Graphics.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Physics.Minimal\Engine.Physics.Minimal.csproj" />
     <ProjectReference Include="..\..\src\Engine.Runtime\Engine.Runtime.csproj" />
   </ItemGroup>
 
