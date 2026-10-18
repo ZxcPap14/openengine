@@ -42,32 +42,38 @@ Pap14DEV/
 │  ├─ api/                      # сгенерированный справочник контрактов
 │  └─ assets/                   # схемы и картинки для документации
 ├─ samples/
-│  ├─ Platformer/               # приёмочная игра M2
-│  └─ Isometric/                # стресс-тест сортировки и батчинга
+│  ├─ HelloClear/               # окно и очистка кадра
+│  ├─ HelloSprite/              # батчер, камера, ввод, сетка
+│  ├─ HelloEcs/                 # ECS и планировщик, 10k–100k сущностей
+│  ├─ Platformer/               # приёмочная игра M2 (план)
+│  └─ Isometric/                # стресс-тест сортировки и батчинга (план)
 ├─ src/
 │  ├─ Engine.Math/
 │  ├─ Engine.Contracts/
-│  ├─ Engine.Core/
+│  ├─ Engine.Core/              # ECS, планировщик, сериализация (M2)
 │  ├─ Engine.Runtime/
 │  ├─ Engine.Modules/
-│  ├─ Engine.Platform/
-│  ├─ Engine.Graphics/
-│  ├─ Engine.Physics/
-│  ├─ Engine.Physics.Minimal/
-│  ├─ Engine.Audio/
-│  ├─ Engine.UI/
-│  ├─ Engine.Scripting.Lua/
-│  └─ Engine.Editor/
+│  ├─ Engine.Platform.Windows/  # окно, ввод, XInput
+│  ├─ Engine.Graphics/          # камера, батчер, отладочная сетка
+│  ├─ Engine.Graphics.D3D11/    # устройство вывода и спрайтовый пайплайн
+│  ├─ Engine.Physics/           # (план)
+│  ├─ Engine.Physics.Minimal/   # (план)
+│  ├─ Engine.Audio/             # (план)
+│  ├─ Engine.UI/                # (план)
+│  ├─ Engine.Scripting.Lua/     # (план)
+│  └─ Engine.Editor/            # (план)
 ├─ templates/
 │  ├─ OpenEngine.Game/          # dotnet new: пустая игра
 │  └─ OpenEngine.Module/        # dotnet new: модуль с манифестом
 ├─ tests/
 │  ├─ Engine.Core.Tests/
 │  ├─ Engine.Runtime.Tests/
-│  ├─ Engine.Graphics.Tests/    # null-устройство, батчинг
-│  ├─ Engine.Physics.Conformance/  # общий пакет для всех реализаций физики
-│  ├─ Engine.Modules.Abi.Tests/ # загрузка и отказ по ABI
-│  └─ GoldenImages/             # эталонные PNG
+│  ├─ Engine.Graphics.Tests/    # null-устройство, батчинг, сетка
+│  ├─ Engine.Graphics.D3D11.Tests/  # golden images на WARP
+│  ├─ Engine.Platform.Windows.Tests/ # ввод без окна
+│  ├─ Engine.Modules.Tests/     # загрузка и отказ по ABI
+│  ├─ Engine.Physics.Conformance/  # общий пакет для всех реализаций физики (план)
+│  └─ GoldenImages/             # эталонные BMP
 ├─ tools/
 │  └─ ApiHashGen/               # хеш контрактов для CI и манифестов
 ├─ Directory.Build.props
