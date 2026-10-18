@@ -31,6 +31,9 @@ public sealed class NullGraphicsDevice : IGraphicsDevice
     /// <summary>Total sprites submitted across all frames.</summary>
     public long SpritesSubmitted { get; private set; }
 
+    /// <summary>Number of textures created.</summary>
+    public int TexturesCreated { get; private set; }
+
     /// <summary>Clear color of the latest frame.</summary>
     public Vector4 LastClearColor { get; private set; }
 
@@ -49,6 +52,20 @@ public sealed class NullGraphicsDevice : IGraphicsDevice
     {
         Frames++;
         LastClearColor = clearColor;
+    }
+
+    /// <inheritdoc />
+    public TextureHandle CreateTexture(int width, int height, ReadOnlySpan<byte> rgbaPixels)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (rgbaPixels.Length < width * height * 4)
+        {
+            throw new ArgumentException("Pixel data is smaller than the texture.", nameof(rgbaPixels));
+        }
+
+        TexturesCreated++;
+        return new TextureHandle(TexturesCreated);
     }
 
     /// <inheritdoc />

@@ -20,6 +20,12 @@ public interface IGraphicsDevice : IDisposable
     /// <summary>Starts a frame and clears the back buffer.</summary>
     void BeginFrame(Vector4 clearColor);
 
+    /// <summary>Creates an immutable RGBA8 texture owned by the device.</summary>
+    /// <param name="width">Texture width in pixels.</param>
+    /// <param name="height">Texture height in pixels.</param>
+    /// <param name="rgbaPixels">Row-major RGBA8 pixels, four bytes per pixel.</param>
+    TextureHandle CreateTexture(int width, int height, ReadOnlySpan<byte> rgbaPixels);
+
     /// <summary>
     /// Submits sprites for this frame. The device must not keep the span after the call.
     /// </summary>

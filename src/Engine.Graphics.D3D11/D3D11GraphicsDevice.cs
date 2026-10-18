@@ -1,5 +1,7 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using OpenEngine.Contracts.Graphics;
+using OpenEngine.Graphics;
 using Silk.NET.Core.Native;
 using Silk.NET.Direct3D11;
 using Silk.NET.DXGI;
@@ -8,21 +10,43 @@ using SilkD3D11 = Silk.NET.Direct3D11.D3D11;
 namespace OpenEngine.Graphics.D3D11;
 
 /// <summary>
-/// Direct3D 11 backend. Creates a flip-model swap chain for a native window and clears it;
-/// the sprite pipeline is layered on top of the same device.
+/// Direct3D 11 backend: flip-model swap chain, sprite pipeline with dynamic buffers and one
+/// draw call per texture batch.
 /// </summary>
 public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
 {
     private const uint SdkVersion = 7;
+    private const int SpriteStride = 32;
+    private const int InitialSpriteCapacity = 1024;
+
+    private static readonly nint PositionSemantic = Marshal.StringToHGlobalAnsi("POSITION");
+    private static readonly nint UvSemantic = Marshal.StringToHGlobalAnsi("TEXCOORD");
+    private static readonly nint ColorSemantic = Marshal.StringToHGlobalAnsi("COLOR");
 
     private readonly SilkD3D11 _d3d11 = SilkD3D11.GetApi();
     private readonly DXGI _dxgi = DXGI.GetApi();
+    private readonly SpriteBatcher _batcher = new();
+    private readonly Dictionary<int, nint> _textures = [];
 
     private ID3D11Device* _device;
     private ID3D11DeviceContext* _context;
     private IDXGISwapChain1* _swapChain;
     private ID3D11RenderTargetView* _renderTargetView;
+    private ID3D11VertexShader* _vertexShader;
+    private ID3D11PixelShader* _pixelShader;
+    private ID3D11InputLayout* _inputLayout;
+    private ID3D11Buffer* _cameraBuffer;
+    private ID3D11Buffer* _vertexBuffer;
+    private ID3D11Buffer* _indexBuffer;
+    private ID3D11SamplerState* _sampler;
+    private ID3D11BlendState* _blendState;
     private nint _windowHandle;
+
+    private SpriteVertex[] _vertices = new SpriteVertex[InitialSpriteCapacity * 4];
+    private ushort[] _indices = new ushort[InitialSpriteCapacity * 6];
+    private int _vertexCapacity;
+    private int _indexCapacity;
+    private int _nextTextureId = 1;
 
     /// <summary>Creates a device for the given window handle.</summary>
     public D3D11GraphicsDevice(nint windowHandle, int width, int height)
@@ -37,6 +61,8 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         CreateDevice();
         CreateSwapChain();
         CreateRenderTarget();
+        CreatePipeline();
+        WhiteTexture = CreateTexture(1, 1, new byte[] { 255, 255, 255, 255 });
     }
 
     /// <inheritdoc />
@@ -47,6 +73,15 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
 
     /// <summary>True when the device fell back to the WARP software rasterizer.</summary>
     public bool IsSoftware { get; private set; }
+
+    /// <summary>Draw calls issued by the latest <see cref="DrawSprites"/> call.</summary>
+    public int LastBatchCount { get; private set; }
+
+    /// <summary>Sprites uploaded by the latest <see cref="DrawSprites"/> call.</summary>
+    public int LastSpriteCount { get; private set; }
+
+    /// <summary>1x1 white texture used for sprites without a texture.</summary>
+    public TextureHandle WhiteTexture { get; }
 
     /// <inheritdoc />
     public void Resize(int width, int height)
@@ -67,16 +102,116 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     /// <inheritdoc />
     public void BeginFrame(Vector4 clearColor)
     {
-        var color = stackalloc float[4] { clearColor.X, clearColor.Y, clearColor.Z, clearColor.W };
+        var viewport = new Viewport
+        {
+            TopLeftX = 0,
+            TopLeftY = 0,
+            Width = Width,
+            Height = Height,
+            MinDepth = 0,
+            MaxDepth = 1,
+        };
+
+        _context->RSSetViewports(1, &viewport);
+
         var target = _renderTargetView;
         _context->OMSetRenderTargets(1, &target, null);
+
+        var color = stackalloc float[4] { clearColor.X, clearColor.Y, clearColor.Z, clearColor.W };
         _context->ClearRenderTargetView(_renderTargetView, color);
+    }
+
+    /// <inheritdoc />
+    public TextureHandle CreateTexture(int width, int height, ReadOnlySpan<byte> rgbaPixels)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (rgbaPixels.Length < width * height * 4)
+        {
+            throw new ArgumentException("Pixel data is smaller than the texture.", nameof(rgbaPixels));
+        }
+
+        var description = new Texture2DDesc
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.FormatR8G8B8A8Unorm,
+            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
+            Usage = Usage.Immutable,
+            BindFlags = (uint)BindFlag.ShaderResource,
+            CPUAccessFlags = 0,
+            MiscFlags = 0,
+        };
+
+        ID3D11Texture2D* texture = null;
+        fixed (byte* pixels = rgbaPixels)
+        {
+            var data = new SubresourceData
+            {
+                PSysMem = pixels,
+                SysMemPitch = (uint)(width * 4),
+                SysMemSlicePitch = 0,
+            };
+
+            ThrowIfFailed(_device->CreateTexture2D(&description, &data, &texture), "CreateTexture2D");
+        }
+
+        ID3D11ShaderResourceView* view = null;
+        try
+        {
+            ThrowIfFailed(
+                _device->CreateShaderResourceView((ID3D11Resource*)(void*)texture, null, &view),
+                "CreateShaderResourceView");
+        }
+        finally
+        {
+            texture->Release();
+        }
+
+        var id = _nextTextureId++;
+        _textures[id] = (nint)view;
+        return new TextureHandle(id);
     }
 
     /// <inheritdoc />
     public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection)
     {
-        throw new NotSupportedException("The sprite pipeline is not implemented yet.");
+        LastBatchCount = 0;
+        LastSpriteCount = 0;
+
+        if (sprites.IsEmpty)
+        {
+            return;
+        }
+
+        EnsureCapacity(sprites.Length);
+
+        var batches = _batcher.Build(sprites, _vertices, _indices);
+        if (batches.IsEmpty)
+        {
+            return;
+        }
+
+        var spriteCount = 0;
+        foreach (var batch in batches)
+        {
+            spriteCount += batch.IndexCount / 6;
+        }
+
+        UploadBuffers(spriteCount);
+        BindPipeline(viewProjection);
+
+        foreach (var batch in batches)
+        {
+            var view = ResolveTexture(batch.Texture);
+            _context->PSSetShaderResources(0, 1, &view);
+            _context->DrawIndexed((uint)batch.IndexCount, (uint)batch.FirstIndex, batch.FirstVertex);
+        }
+
+        LastBatchCount = batches.Length;
+        LastSpriteCount = spriteCount;
     }
 
     /// <inheritdoc />
@@ -85,26 +220,39 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     /// <inheritdoc />
     public void Dispose()
     {
+        foreach (var texture in _textures.Values)
+        {
+            ((IUnknown*)texture)->Release();
+        }
+
+        _textures.Clear();
+
+        Release(_blendState);
+        Release(_sampler);
+        Release(_indexBuffer);
+        Release(_vertexBuffer);
+        Release(_cameraBuffer);
+        Release(_inputLayout);
+        Release(_pixelShader);
+        Release(_vertexShader);
         ReleaseRenderTarget();
 
-        if (_swapChain is not null)
-        {
-            _swapChain->Release();
-            _swapChain = null;
-        }
+        Release(_swapChain);
+        Release(_context);
+        Release(_device);
+    }
 
-        if (_context is not null)
+    private static void Release<T>(T* pointer)
+        where T : unmanaged
+    {
+        if (pointer is not null)
         {
-            _context->Release();
-            _context = null;
-        }
-
-        if (_device is not null)
-        {
-            _device->Release();
-            _device = null;
+            ((IUnknown*)pointer)->Release();
         }
     }
+
+    private ID3D11ShaderResourceView* ResolveTexture(TextureHandle handle) =>
+        _textures.TryGetValue(handle.Id, out var view) ? (ID3D11ShaderResourceView*)view : (ID3D11ShaderResourceView*)_textures[WhiteTexture.Id];
 
     private void CreateDevice()
     {
@@ -197,6 +345,235 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         {
             backBuffer->Release();
         }
+    }
+
+    private void CreatePipeline()
+    {
+        var vertexShaderBytes = ReadShader("sprite_vertex.cso");
+        var pixelShaderBytes = ReadShader("sprite_pixel.cso");
+
+        ID3D11VertexShader* vertexShader = null;
+        ID3D11PixelShader* pixelShader = null;
+        ID3D11InputLayout* inputLayout = null;
+
+        fixed (byte* vs = vertexShaderBytes)
+        fixed (byte* ps = pixelShaderBytes)
+        {
+            ThrowIfFailed(
+                _device->CreateVertexShader(vs, (nuint)vertexShaderBytes.Length, null, &vertexShader),
+                "CreateVertexShader");
+            ThrowIfFailed(
+                _device->CreatePixelShader(ps, (nuint)pixelShaderBytes.Length, null, &pixelShader),
+                "CreatePixelShader");
+
+            var elements = stackalloc InputElementDesc[3];
+            elements[0] = new InputElementDesc
+            {
+                SemanticName = (byte*)PositionSemantic,
+                SemanticIndex = 0,
+                Format = Format.FormatR32G32Float,
+                InputSlot = 0,
+                AlignedByteOffset = 0,
+                InputSlotClass = InputClassification.PerVertexData,
+                InstanceDataStepRate = 0,
+            };
+            elements[1] = new InputElementDesc
+            {
+                SemanticName = (byte*)UvSemantic,
+                SemanticIndex = 0,
+                Format = Format.FormatR32G32Float,
+                InputSlot = 0,
+                AlignedByteOffset = 8,
+                InputSlotClass = InputClassification.PerVertexData,
+                InstanceDataStepRate = 0,
+            };
+            elements[2] = new InputElementDesc
+            {
+                SemanticName = (byte*)ColorSemantic,
+                SemanticIndex = 0,
+                Format = Format.FormatR32G32B32A32Float,
+                InputSlot = 0,
+                AlignedByteOffset = 16,
+                InputSlotClass = InputClassification.PerVertexData,
+                InstanceDataStepRate = 0,
+            };
+
+            ThrowIfFailed(
+                _device->CreateInputLayout(elements, 3, vs, (nuint)vertexShaderBytes.Length, &inputLayout),
+                "CreateInputLayout");
+        }
+
+        _vertexShader = vertexShader;
+        _pixelShader = pixelShader;
+        _inputLayout = inputLayout;
+
+        var samplerDescription = new SamplerDesc
+        {
+            Filter = Filter.MinMagMipLinear,
+            AddressU = TextureAddressMode.Clamp,
+            AddressV = TextureAddressMode.Clamp,
+            AddressW = TextureAddressMode.Clamp,
+            MipLODBias = 0,
+            MaxAnisotropy = 1,
+            ComparisonFunc = ComparisonFunc.Never,
+            MinLOD = 0,
+            MaxLOD = float.MaxValue,
+        };
+
+        ID3D11SamplerState* sampler = null;
+        ThrowIfFailed(_device->CreateSamplerState(&samplerDescription, &sampler), "CreateSamplerState");
+        _sampler = sampler;
+
+        var blendDescription = new BlendDesc
+        {
+            AlphaToCoverageEnable = false,
+            IndependentBlendEnable = false,
+        };
+
+        blendDescription.RenderTarget.Element0 = new RenderTargetBlendDesc
+        {
+            BlendEnable = true,
+            SrcBlend = Blend.SrcAlpha,
+            DestBlend = Blend.InvSrcAlpha,
+            BlendOp = BlendOp.Add,
+            SrcBlendAlpha = Blend.One,
+            DestBlendAlpha = Blend.InvSrcAlpha,
+            BlendOpAlpha = BlendOp.Add,
+            RenderTargetWriteMask = 0x0F,
+        };
+
+        ID3D11BlendState* blendState = null;
+        ThrowIfFailed(_device->CreateBlendState(&blendDescription, &blendState), "CreateBlendState");
+        _blendState = blendState;
+
+        var cameraDescription = new BufferDesc
+        {
+            ByteWidth = 64,
+            Usage = Usage.Dynamic,
+            BindFlags = (uint)BindFlag.ConstantBuffer,
+            CPUAccessFlags = (uint)CpuAccessFlag.Write,
+            MiscFlags = 0,
+            StructureByteStride = 0,
+        };
+
+        ID3D11Buffer* cameraBuffer = null;
+        ThrowIfFailed(_device->CreateBuffer(&cameraDescription, null, &cameraBuffer), "CreateBuffer(camera)");
+        _cameraBuffer = cameraBuffer;
+    }
+
+    private void EnsureCapacity(int spriteCount)
+    {
+        var neededVertices = spriteCount * 4;
+        var neededIndices = spriteCount * 6;
+
+        if (_vertices.Length < neededVertices)
+        {
+            _vertices = new SpriteVertex[neededVertices];
+            _indices = new ushort[neededIndices];
+        }
+
+        if (_vertexCapacity >= neededVertices && _indexCapacity >= neededIndices)
+        {
+            return;
+        }
+
+        Release(_vertexBuffer);
+        Release(_indexBuffer);
+        _vertexBuffer = null;
+        _indexBuffer = null;
+
+        _vertexCapacity = System.Math.Max(neededVertices, _vertexCapacity * 2);
+        _indexCapacity = System.Math.Max(neededIndices, _indexCapacity * 2);
+
+        ID3D11Buffer* vertexBuffer = null;
+        ID3D11Buffer* indexBuffer = null;
+        CreateDynamicBuffer((uint)(_vertexCapacity * SpriteStride), (uint)BindFlag.VertexBuffer, &vertexBuffer);
+        CreateDynamicBuffer((uint)(_indexCapacity * sizeof(ushort)), (uint)BindFlag.IndexBuffer, &indexBuffer);
+        _vertexBuffer = vertexBuffer;
+        _indexBuffer = indexBuffer;
+    }
+
+    private void CreateDynamicBuffer(uint byteWidth, uint bindFlags, ID3D11Buffer** buffer)
+    {
+        var description = new BufferDesc
+        {
+            ByteWidth = byteWidth,
+            Usage = Usage.Dynamic,
+            BindFlags = bindFlags,
+            CPUAccessFlags = (uint)CpuAccessFlag.Write,
+            MiscFlags = 0,
+            StructureByteStride = 0,
+        };
+
+        ThrowIfFailed(_device->CreateBuffer(&description, null, buffer), "CreateBuffer(dynamic)");
+    }
+
+    private void UploadBuffers(int spriteCount)
+    {
+        MappedSubresource mapped;
+
+        var vertexCount = spriteCount * 4;
+        ThrowIfFailed(_context->Map((ID3D11Resource*)_vertexBuffer, 0, Map.WriteDiscard, 0, &mapped), "Map(vertices)");
+        fixed (SpriteVertex* source = _vertices)
+        {
+            Buffer.MemoryCopy(source, mapped.PData, _vertexCapacity * SpriteStride, vertexCount * SpriteStride);
+        }
+
+        _context->Unmap((ID3D11Resource*)_vertexBuffer, 0);
+
+        var indexCount = spriteCount * 6;
+        ThrowIfFailed(_context->Map((ID3D11Resource*)_indexBuffer, 0, Map.WriteDiscard, 0, &mapped), "Map(indices)");
+        fixed (ushort* source = _indices)
+        {
+            Buffer.MemoryCopy(source, mapped.PData, _indexCapacity * sizeof(ushort), indexCount * sizeof(ushort));
+        }
+
+        _context->Unmap((ID3D11Resource*)_indexBuffer, 0);
+    }
+
+    private void BindPipeline(Matrix4x4 viewProjection)
+    {
+        _context->IASetInputLayout(_inputLayout);
+        _context->IASetPrimitiveTopology(D3DPrimitiveTopology.D3DPrimitiveTopologyTrianglelist);
+        _context->VSSetShader(_vertexShader, null, 0);
+        _context->PSSetShader(_pixelShader, null, 0);
+
+        var camera = _cameraBuffer;
+        _context->VSSetConstantBuffers(0, 1, &camera);
+
+        var sampler = _sampler;
+        _context->PSSetSamplers(0, 1, &sampler);
+        _context->OMSetBlendState(_blendState, null, 0xFFFFFFFF);
+
+        MappedSubresource mapped;
+        ThrowIfFailed(_context->Map((ID3D11Resource*)_cameraBuffer, 0, Map.WriteDiscard, 0, &mapped), "Map(camera)");
+        *(Matrix4x4*)mapped.PData = viewProjection;
+        _context->Unmap((ID3D11Resource*)_cameraBuffer, 0);
+
+        var vertexBuffer = _vertexBuffer;
+        uint stride = SpriteStride;
+        uint offset = 0;
+        _context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
+
+        var indexBuffer = _indexBuffer;
+        _context->IASetIndexBuffer(indexBuffer, Format.FormatR16Uint, 0);
+    }
+
+    private static byte[] ReadShader(string name)
+    {
+        var assembly = typeof(D3D11GraphicsDevice).Assembly;
+        var resourceName = assembly.GetManifestResourceNames()
+            .FirstOrDefault(candidate => candidate.EndsWith(name, StringComparison.OrdinalIgnoreCase));
+
+        using var stream = resourceName is null ? null : assembly.GetManifestResourceStream(resourceName);
+        if (stream is null)
+        {
+            throw new InvalidOperationException(
+                $"Shader resource '{name}' was not embedded. Resources: {string.Join(", ", assembly.GetManifestResourceNames())}.");
+        }
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        return memory.ToArray();
     }
 
     private void ReleaseRenderTarget()

@@ -16,6 +16,15 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Engine.Contracts\Engine.Contracts.csproj" />
+    <ProjectReference Include="..\Engine.Graphics\Engine.Graphics.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shaders are compiled offline with fxc (DXBC, Shader Model 5.0) and committed as bytecode,
+         so neither the build nor CI needs a shader compiler installed. -->
+    <EmbeddedResource Include="Shaders\sprite_vertex.cso" LogicalName="sprite_vertex.cso" />
+    <EmbeddedResource Include="Shaders\sprite_pixel.cso" LogicalName="sprite_pixel.cso" />
+    <None Include="Shaders\sprite.hlsl" />
   </ItemGroup>
 
 </Project>
