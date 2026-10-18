@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Fixture.Good</RootNamespace>
+    <AssemblyName>Fixture.Good</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Engine.Contracts\Engine.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

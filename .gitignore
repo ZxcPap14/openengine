@@ -1,0 +1,31 @@
+# Build output
+bin/
+obj/
+artifacts/
+[Dd]ebug/
+[Rr]elease/
+
+# Game content pipeline output
+Library/
+Content/
+
+# IDE
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.DotSettings.user
+*.sln.docstates
+
+# Test and diagnostics output
+TestResults/
+coverage/
+coverage.*
+*.binlog
+*.trx
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
