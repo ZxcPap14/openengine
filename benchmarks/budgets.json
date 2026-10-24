@@ -85,6 +85,18 @@
       "budget": 14.0,
       "absoluteTolerance": 2.0,
       "source": "internal ceiling: the full solver costs about 10x the minimal world on the same 2 000 bodies; measured 7.8-10.6 ms across runs, the solver jitter on settling stacks makes the metric noisy like scene.load"
+    },
+    "audio.mix.256": {
+      "unit": "ms",
+      "budget": 1.0,
+      "absoluteTolerance": 0.1,
+      "source": "internal ceiling: 256 positional voices in a 1 024-frame block, measured 0.58 ms; the mix is the only audio work the frame owns, the WASAPI render thread runs beside it"
+    },
+    "audio.mix.256.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "internal ceiling: mixing reads preallocated voices and clears the caller's buffer, a steady mix allocates nothing"
     }
   }
 }

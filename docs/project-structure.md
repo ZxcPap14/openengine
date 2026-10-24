@@ -50,6 +50,7 @@ Pap14DEV/
 │  ├─ HelloSprite/              # батчер, камера, ввод, сетка
 │  ├─ HelloEcs/                 # ECS и планировщик, 10k–100k сущностей
 │  ├─ HelloTiles/               # тайлмап с отсечением и анимация игрока
+│  ├─ HelloAudio/               # WASAPI-вывод, шины, позиционность, пауза
 │  ├─ Platformer/               # приёмочная игра M2 (план)
 │  └─ Isometric/                # стресс-тест сортировки и батчинга (план)
 ├─ src/
@@ -63,7 +64,7 @@ Pap14DEV/
 │  ├─ Engine.Graphics.D3D11/    # устройство вывода и спрайтовый пайплайн
 │  ├─ Engine.Physics/           # адаптер Aether (ADR-12): конверсии, хендлы, события
 │  ├─ Engine.Physics.Minimal/   # AABB-физика: тела, сенсоры, raycast, события
-│  ├─ Engine.Audio/             # (план)
+│  ├─ Engine.Audio/             # миксер, командное кольцо, WASAPI-вывод
 │  ├─ Engine.UI/                # (план)
 │  ├─ Engine.Scripting.Lua/     # (план)
 │  └─ Engine.Editor/            # (план)
@@ -81,6 +82,8 @@ Pap14DEV/
 │  ├─ Engine.Physics.Conformance/  # общий пакет сценариев для любой физики
 │  ├─ Engine.Physics.Minimal.Tests/ # соответствие и специфика AABB-мира
 │  ├─ Engine.Physics.Tests/     # соответствие и специфика Aether-адаптера
+│  ├─ Engine.Audio.Conformance/ # общий пакет сценариев для любого аудио-устройства
+│  ├─ Engine.Audio.Tests/       # соответствие и специфика миксера
 │  └─ GoldenImages/             # эталонные BMP
 ├─ tools/
 │  └─ ApiHashGen/               # хеш контрактов для CI и манифестов
@@ -216,7 +219,7 @@ Git LFS — точечно, только для тяжёлых исходник�
 | `global.json` | Версию SDK 10.0.x, `rollForward: latestFeature` |
 | `Directory.Build.props` | `Nullable=enable`, `ImplicitUsings=enable`, `LangVersion=14`, `AnalysisLevel=latest-recommended`, `TreatWarningsAsErrors` в CI, `Deterministic=true` |
 | `Directory.Build.targets` | SourceLink, `ContinuousIntegrationBuild` в CI, общие метаданные упаковки |
-| `Directory.Packages.props` | Центральные версии пакетов: сейчас Silk.NET (D3D11, DXGI) и xUnit; SDL3, Aether, miniaudio, ImGui — по мере подключения |
+| `Directory.Packages.props` | Центральные версии пакетов: сейчас Silk.NET (D3D11, DXGI), Aether.Physics2D и xUnit; SDL3, miniaudio, ImGui — по мере подключения |
 | `NuGet.config` | Единственный источник — nuget.org; в CI `RestoreLockedMode=true` |
 | `.editorconfig` | Стиль C#, отступы, порядок using, правила анализаторов |
 | `artifacts/` | Через `UseArtifactsOutput`: все `bin/obj` собираются в одном месте |
@@ -238,6 +241,8 @@ Git LFS — точечно, только для тяжёлых исходник�
 | `Engine.Physics.Conformance` | 21 сценарий для любой физики: тела, сенсоры, слои, raycast, джойнты, детерминизм | Наследуется тестами реализации; возможности уважаются |
 | `Engine.Physics.Minimal.Tests` | Соответствие + валидация и специфика AABB-мира | Без окна и GPU |
 | `Engine.Physics.Tests` | Соответствие + вращение, джойнты, слои, повторное использование слотов адаптера | Без окна и GPU |
+| `Engine.Audio.Conformance` | Голоса, шины, слушатель и громкость отказов для любого устройства | Время даёт реализация |
+| `Engine.Audio.Tests` | Соответствие + панорама, шины, питч, командное кольцо миксера | Без звукового устройства |
 | `GoldenImages` | Пиксельные эталоны | WARP, детерминированный растеризатор |
 
 Бенчмарки — отдельный проект, не тесты: `dotnet run -c Release --project benchmarks/Engine.Benchmarks`. Сценарий калибрует число итераций, прогревает код и сообщает медиану времени на итерацию и аллокации; heap очищается перед каждым замером, чтобы сборка мусора от предыдущей сцены не попадала в следующий. Гейт двойной: абсолютный бюджет из `benchmarks/budgets.json` (числа §9 манифеста) и регрессия больше 10% к `benchmarks/baseline.json`. Базовая линия хранится по подписи машины, потому что общий CI-раннер и рабочая машина — разные скорости; на незнакомой подписи гейт регрессии пропускается и проверяются только бюджеты. Обновление — `--update-baseline`, отчёт — `--json`.

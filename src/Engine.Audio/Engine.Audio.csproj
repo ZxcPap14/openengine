@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>OpenEngine.Audio</RootNamespace>
+    <AssemblyName>Engine.Audio</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Engine.Contracts\Engine.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Engine.Audio.Tests" />
+    <InternalsVisibleTo Include="Engine.Benchmarks" />
+  </ItemGroup>
+
+</Project>

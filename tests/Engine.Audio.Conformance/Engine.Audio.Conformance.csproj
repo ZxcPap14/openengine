@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>OpenEngine.Audio.Conformance</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <!-- A shared test suite, not a test project: it has facts but no runner of its own. -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Engine.Contracts\Engine.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

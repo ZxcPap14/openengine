@@ -22,5 +22,6 @@ internal static class BenchCatalog
         new SceneLoadBench(Small),
         new PhysicsStepBench(Bodies),
         new PhysicsAetherStepBench(Bodies),
+        new AudioMixBench(),
     ];
 }
