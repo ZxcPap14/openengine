@@ -35,6 +35,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private ID3D11RenderTargetView* _renderTargetView;
     private ID3D11VertexShader* _vertexShader;
     private ID3D11PixelShader* _pixelShader;
+    private ID3D11PixelShader* _textPixelShader;
     private ID3D11InputLayout* _inputLayout;
     private ID3D11Buffer* _cameraBuffer;
     private readonly nint[] _vertexBuffers = new nint[3];
@@ -194,7 +195,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     }
 
     /// <inheritdoc />
-    public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection)
+    public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection, SpriteDrawMode mode = SpriteDrawMode.Textured)
     {
         LastBatchCount = 0;
         LastSpriteCount = 0;
@@ -219,7 +220,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         }
 
         UploadBuffers(spriteCount);
-        BindPipeline(viewProjection);
+        BindPipeline(viewProjection, mode);
 
         foreach (var batch in batches)
         {
@@ -315,6 +316,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         Release(_cameraBuffer);
         Release(_inputLayout);
         Release(_pixelShader);
+        Release(_textPixelShader);
         Release(_vertexShader);
         ReleaseRenderTarget();
 
@@ -444,13 +446,16 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     {
         var vertexShaderBytes = ReadShader("sprite_vertex.cso");
         var pixelShaderBytes = ReadShader("sprite_pixel.cso");
+        var textPixelShaderBytes = ReadShader("text_pixel.cso");
 
         ID3D11VertexShader* vertexShader = null;
         ID3D11PixelShader* pixelShader = null;
+        ID3D11PixelShader* textPixelShader = null;
         ID3D11InputLayout* inputLayout = null;
 
         fixed (byte* vs = vertexShaderBytes)
         fixed (byte* ps = pixelShaderBytes)
+        fixed (byte* tps = textPixelShaderBytes)
         {
             ThrowIfFailed(
                 _device->CreateVertexShader(vs, (nuint)vertexShaderBytes.Length, null, &vertexShader),
@@ -458,6 +463,9 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
             ThrowIfFailed(
                 _device->CreatePixelShader(ps, (nuint)pixelShaderBytes.Length, null, &pixelShader),
                 "CreatePixelShader");
+            ThrowIfFailed(
+                _device->CreatePixelShader(tps, (nuint)textPixelShaderBytes.Length, null, &textPixelShader),
+                "CreatePixelShader(text)");
 
             var elements = stackalloc InputElementDesc[3];
             elements[0] = new InputElementDesc
@@ -498,6 +506,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
 
         _vertexShader = vertexShader;
         _pixelShader = pixelShader;
+        _textPixelShader = textPixelShader;
         _inputLayout = inputLayout;
 
         var samplerDescription = new SamplerDesc
@@ -633,12 +642,12 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         _context->Unmap((ID3D11Resource*)indexBuffer, 0);
     }
 
-    private void BindPipeline(Matrix4x4 viewProjection)
+    private void BindPipeline(Matrix4x4 viewProjection, SpriteDrawMode mode)
     {
         _context->IASetInputLayout(_inputLayout);
         _context->IASetPrimitiveTopology(D3DPrimitiveTopology.D3DPrimitiveTopologyTrianglelist);
         _context->VSSetShader(_vertexShader, null, 0);
-        _context->PSSetShader(_pixelShader, null, 0);
+        _context->PSSetShader(mode == SpriteDrawMode.SignedDistanceField ? _textPixelShader : _pixelShader, null, 0);
 
         var camera = _cameraBuffer;
         _context->VSSetConstantBuffers(0, 1, &camera);

@@ -3,7 +3,12 @@
   <PropertyGroup>
     <RootNamespace>OpenEngine.Graphics</RootNamespace>
     <AssemblyName>Engine.Graphics</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StbTrueTypeSharp" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Engine.Math\Engine.Math.csproj" />

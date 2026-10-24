@@ -60,7 +60,7 @@ Pap14DEV/
 │  ├─ Engine.Runtime/
 │  ├─ Engine.Modules/
 │  ├─ Engine.Platform.Windows/  # окно, ввод, XInput
-│  ├─ Engine.Graphics/          # камера, батчер, отладочная сетка
+│  ├─ Engine.Graphics/          # камера, батчер, отладочная сетка, текст (SDF-атлас)
 │  ├─ Engine.Graphics.D3D11/    # устройство вывода и спрайтовый пайплайн
 │  ├─ Engine.Physics/           # адаптер Aether (ADR-12): конверсии, хендлы, события
 │  ├─ Engine.Physics.Minimal/   # AABB-физика: тела, сенсоры, raycast, события
@@ -68,6 +68,8 @@ Pap14DEV/
 │  ├─ Engine.UI/                # immediate-mode UI: UiContext, виджеты, якоря
 │  ├─ Engine.Scripting.Lua/     # (план)
 │  └─ Engine.Editor/            # (план)
+├─ assets/
+│  └─ fonts/                    # DejaVu Sans (пермиссивная лицензия) — шрифт SDF-атласа по умолчанию
 ├─ templates/
 │  ├─ OpenEngine.Game/          # dotnet new: пустая игра
 │  └─ OpenEngine.Module/        # dotnet new: модуль с манифестом

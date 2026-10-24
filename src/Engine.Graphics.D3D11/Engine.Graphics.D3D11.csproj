@@ -24,7 +24,9 @@
          so neither the build nor CI needs a shader compiler installed. -->
     <EmbeddedResource Include="Shaders\sprite_vertex.cso" LogicalName="sprite_vertex.cso" />
     <EmbeddedResource Include="Shaders\sprite_pixel.cso" LogicalName="sprite_pixel.cso" />
+    <EmbeddedResource Include="Shaders\text_pixel.cso" LogicalName="text_pixel.cso" />
     <None Include="Shaders\sprite.hlsl" />
+    <None Include="Shaders\text_pixel.hlsl" />
   </ItemGroup>
 
 </Project>

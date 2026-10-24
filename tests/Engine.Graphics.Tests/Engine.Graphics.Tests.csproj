@@ -16,4 +16,8 @@
     <ProjectReference Include="..\..\src\Engine.Graphics\Engine.Graphics.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\..\assets\fonts\DejaVuSans.ttf" Link="DejaVuSans.ttf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

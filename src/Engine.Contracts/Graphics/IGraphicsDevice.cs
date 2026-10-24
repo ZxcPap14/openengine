@@ -29,7 +29,14 @@ public interface IGraphicsDevice : IDisposable
     /// <summary>
     /// Submits sprites for this frame. The device must not keep the span after the call.
     /// </summary>
-    void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection);
+    /// <param name="sprites">Sprites to draw.</param>
+    /// <param name="viewProjection">Screen transform of this submission.</param>
+    /// <param name="mode">
+    /// How the texture is sampled. <see cref="SpriteDrawMode.SignedDistanceField" /> reads the
+    /// red channel as a normalized signed distance (0.5 = glyph edge) and anti-aliases against
+    /// it — the mode for SDF font atlases.
+    /// </param>
+    void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection, SpriteDrawMode mode = SpriteDrawMode.Textured);
 
     /// <summary>Presents the frame.</summary>
     void EndFrame();

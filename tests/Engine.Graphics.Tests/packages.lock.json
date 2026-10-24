@@ -103,11 +103,18 @@
         "type": "Project",
         "dependencies": {
           "Engine.Contracts": "[0.1.0, )",
-          "Engine.Math": "[0.1.0, )"
+          "Engine.Math": "[0.1.0, )",
+          "StbTrueTypeSharp": "[1.26.12, )"
         }
       },
       "engine.math": {
         "type": "Project"
+      },
+      "StbTrueTypeSharp": {
+        "type": "CentralTransitive",
+        "requested": "[1.26.12, )",
+        "resolved": "1.26.12",
+        "contentHash": "hCc6/OsfcPa5VsLECcEU2m78WOshBrKwK42nAodSm9Z5wH68f7n66SoiRLCdGCkDaqbWz2TlX4zYHIjogj1HJA=="
       }
     }
   }

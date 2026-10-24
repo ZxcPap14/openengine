@@ -25,6 +25,9 @@ coverage.*
 *.binlog
 *.trx
 
+# Local work area (session notes, history exports, scratch/nuget-local package mirror)
+scratch/
+
 # OS
 Thumbs.db
 desktop.ini

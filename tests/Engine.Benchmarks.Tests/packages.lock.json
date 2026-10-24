@@ -93,13 +93,23 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "engine.audio": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
       "engine.benchmarks": {
         "type": "Project",
         "dependencies": {
+          "Engine.Audio": "[0.1.0, )",
           "Engine.Core": "[0.1.0, )",
           "Engine.Graphics": "[0.1.0, )",
+          "Engine.Physics": "[0.1.0, )",
           "Engine.Physics.Minimal": "[0.1.0, )",
-          "Engine.Runtime": "[0.1.0, )"
+          "Engine.Platform.Windows": "[0.1.0, )",
+          "Engine.Runtime": "[0.1.0, )",
+          "Engine.UI": "[0.1.0, )"
         }
       },
       "engine.contracts": {
@@ -119,7 +129,8 @@
         "type": "Project",
         "dependencies": {
           "Engine.Contracts": "[0.1.0, )",
-          "Engine.Math": "[0.1.0, )"
+          "Engine.Math": "[0.1.0, )",
+          "StbTrueTypeSharp": "[1.26.12, )"
         }
       },
       "engine.math": {
@@ -131,7 +142,20 @@
           "Engine.Contracts": "[0.1.0, )"
         }
       },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Aether.Physics2D": "[2.2.0, )",
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
       "engine.physics.minimal": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
+      "engine.platform.windows": {
         "type": "Project",
         "dependencies": {
           "Engine.Contracts": "[0.1.0, )"
@@ -144,6 +168,24 @@
           "Engine.Core": "[0.1.0, )",
           "Engine.Modules": "[0.1.0, )"
         }
+      },
+      "engine.ui": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
+      "Aether.Physics2D": {
+        "type": "CentralTransitive",
+        "requested": "[2.2.0, )",
+        "resolved": "2.2.0",
+        "contentHash": "/6WSIiXeHYG6JpZHshIBg4nTi2rMMrdzkSUQPdWqjT2xyYOsZSdrfUuF3xWAHHUgq8Rlv07ZLUFV8ml6nIeMDw=="
+      },
+      "StbTrueTypeSharp": {
+        "type": "CentralTransitive",
+        "requested": "[1.26.12, )",
+        "resolved": "1.26.12",
+        "contentHash": "hCc6/OsfcPa5VsLECcEU2m78WOshBrKwK42nAodSm9Z5wH68f7n66SoiRLCdGCkDaqbWz2TlX4zYHIjogj1HJA=="
       }
     }
   }

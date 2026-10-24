@@ -40,6 +40,9 @@ public sealed class NullGraphicsDevice : IGraphicsDevice
     /// <summary>View-projection of the latest sprite submission.</summary>
     public Matrix4x4 LastViewProjection { get; private set; }
 
+    /// <summary>Draw mode of the latest sprite submission.</summary>
+    public SpriteDrawMode LastDrawMode { get; private set; }
+
     /// <inheritdoc />
     public void Resize(int width, int height)
     {
@@ -69,11 +72,12 @@ public sealed class NullGraphicsDevice : IGraphicsDevice
     }
 
     /// <inheritdoc />
-    public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection)
+    public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection, SpriteDrawMode mode = SpriteDrawMode.Textured)
     {
         DrawCalls++;
         SpritesSubmitted += sprites.Length;
         LastViewProjection = viewProjection;
+        LastDrawMode = mode;
     }
 
     /// <inheritdoc />

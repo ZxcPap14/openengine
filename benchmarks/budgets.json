@@ -1,6 +1,6 @@
 {
   "comment": "Gates for benchmarks/Engine.Benchmarks. time is per iteration, bytes is allocation per iteration. budget is the hard ceiling, absoluteTolerance is slack that absorbs timer noise on top of the baseline regression check.",
-  "regressionTolerance": 0.10,
+  "regressionTolerance": 0.1,
   "metrics": {
     "ecs.update.10k": {
       "unit": "ms",
@@ -121,6 +121,18 @@
       "budget": 0,
       "absoluteTolerance": 0,
       "source": "internal ceiling: quads write into a preallocated buffer and widget ids are stored by reference, a steady frame allocates nothing"
+    },
+    "text.build.256": {
+      "unit": "ms",
+      "budget": 0.05,
+      "absoluteTolerance": 0.03,
+      "source": "internal ceiling: shaping and quad emission for 256 glyphs across four mixed Latin/Cyrillic lines, measured 0.01-0.03 ms on this machine; the tolerance covers timer jitter on a workload this small"
+    },
+    "text.build.256.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "internal ceiling: quads write into a preallocated buffer and glyphs are looked up in dictionaries built at bake time, a steady frame allocates nothing"
     }
   }
 }

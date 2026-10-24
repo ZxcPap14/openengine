@@ -22,4 +22,9 @@
     <PackageVersion Include="Aether.Physics2D" Version="2.2.0" />
   </ItemGroup>
 
+  <!-- Text (managed stb_truetype port, public domain) -->
+  <ItemGroup>
+    <PackageVersion Include="StbTrueTypeSharp" Version="1.26.12" />
+  </ItemGroup>
+
 </Project>

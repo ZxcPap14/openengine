@@ -25,5 +25,6 @@ internal static class BenchCatalog
         new AudioMixBench(),
         new InputActionsBench(),
         new UiBuildBench(),
+        new TextBuildBench(),
     ];
 }
