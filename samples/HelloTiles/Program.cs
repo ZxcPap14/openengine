@@ -4,6 +4,7 @@ using OpenEngine.Contracts.Graphics;
 using OpenEngine.Contracts.Input;
 using OpenEngine.Core.Animation;
 using OpenEngine.Core.Assets;
+using OpenEngine.Core.Input;
 using OpenEngine.Core.Rendering;
 using OpenEngine.Graphics;
 using OpenEngine.Graphics.D3D11;
@@ -23,6 +24,14 @@ var sprites = new SpriteInstance[4096];
 var camera = new Camera2D { Zoom = 2f, PixelSnap = true };
 
 var player = new Player(new Vector2(4 * tileSize, 6 * tileSize));
+
+// The game reads actions, not keys: WASD and the arrows merge into two axes, the stick joins
+// them. Remapping is one call, for example inputMap.Rebind("Move").BindAxis(Key.Q, Key.E).
+var inputMap = new InputActionMap();
+inputMap.Add("Move").BindAxis(Key.A, Key.D).BindAxis(Key.Left, Key.Right).BindStick(StickAxis.LeftStickX);
+inputMap.Add("Strafe").BindAxis(Key.W, Key.S).BindAxis(Key.Up, Key.Down).BindStick(StickAxis.LeftStickY);
+var actions = new InputActions(inputMap);
+
 var clock = Stopwatch.StartNew();
 var lastFrame = clock.Elapsed;
 var framesRendered = 0;
@@ -41,6 +50,7 @@ while (window.IsOpen)
     }
 
     window.Input.Update();
+    actions.Update(window.Input);
     var now = clock.Elapsed;
     var delta = (float)(now - lastFrame).TotalSeconds;
     lastFrame = now;
@@ -50,7 +60,7 @@ while (window.IsOpen)
         device.Resize(window.Width, window.Height);
     }
 
-    player.Update(window.Input, map, delta);
+    player.Update(actions, map, delta);
     FollowCamera(camera, player.Position, map, device.Width, device.Height);
 
     var tileStart = clock.Elapsed;
@@ -194,28 +204,9 @@ internal sealed class Player
 
     public Vector2 Position { get; private set; }
 
-    public void Update(Win32InputSource input, Tilemap map, float delta)
+    public void Update(InputActions actions, Tilemap map, float delta)
     {
-        var direction = Vector2.Zero;
-        if (input.IsDown(Key.A) || input.IsDown(Key.Left))
-        {
-            direction.X -= 1f;
-        }
-
-        if (input.IsDown(Key.D) || input.IsDown(Key.Right))
-        {
-            direction.X += 1f;
-        }
-
-        if (input.IsDown(Key.W) || input.IsDown(Key.Up))
-        {
-            direction.Y -= 1f;
-        }
-
-        if (input.IsDown(Key.S) || input.IsDown(Key.Down))
-        {
-            direction.Y += 1f;
-        }
+        var direction = new Vector2(actions.Value("Move"), actions.Value("Strafe"));
 
         var moving = direction != Vector2.Zero;
         if (moving)

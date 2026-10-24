@@ -97,6 +97,18 @@
       "budget": 0,
       "absoluteTolerance": 0,
       "source": "internal ceiling: mixing reads preallocated voices and clears the caller's buffer, a steady mix allocates nothing"
+    },
+    "input.actions.64": {
+      "unit": "ms",
+      "budget": 0.05,
+      "absoluteTolerance": 0.005,
+      "source": "internal ceiling: one evaluation of 64 actions (half digital with key and gamepad sources, half axes) plus a full query pass, measured 0.0012 ms; a generous ceiling against an accidental scan of all keys per action"
+    },
+    "input.actions.64.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "internal ceiling: evaluation reads preallocated state arrays and the definitions in place, a steady frame allocates nothing"
     }
   }
 }

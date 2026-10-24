@@ -56,7 +56,7 @@ Pap14DEV/
 ├─ src/
 │  ├─ Engine.Math/
 │  ├─ Engine.Contracts/
-│  ├─ Engine.Core/              # ECS, планировщик, сериализация (M2)
+│  ├─ Engine.Core/              # ECS, планировщик, сериализация, действия ввода (M2)
 │  ├─ Engine.Runtime/
 │  ├─ Engine.Modules/
 │  ├─ Engine.Platform.Windows/  # окно, ввод, XInput

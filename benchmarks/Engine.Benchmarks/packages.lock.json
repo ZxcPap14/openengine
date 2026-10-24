@@ -50,6 +50,12 @@
           "Engine.Contracts": "[0.1.0, )"
         }
       },
+      "engine.platform.windows": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
       "engine.runtime": {
         "type": "Project",
         "dependencies": {
