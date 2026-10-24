@@ -79,6 +79,12 @@
       "budget": 0,
       "absoluteTolerance": 0,
       "source": "manifest 9: 0 bytes allocated in a steady frame"
+    },
+    "physics.aether.step.2k": {
+      "unit": "ms",
+      "budget": 14.0,
+      "absoluteTolerance": 2.0,
+      "source": "internal ceiling: the full solver costs about 10x the minimal world on the same 2 000 bodies; measured 7.8-10.6 ms across runs, the solver jitter on settling stacks makes the metric noisy like scene.load"
     }
   }
 }

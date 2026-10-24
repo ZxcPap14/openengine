@@ -31,6 +31,13 @@
           "Engine.Contracts": "[0.1.0, )"
         }
       },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Aether.Physics2D": "[2.2.0, )",
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
       "engine.physics.minimal": {
         "type": "Project",
         "dependencies": {
@@ -44,6 +51,12 @@
           "Engine.Core": "[0.1.0, )",
           "Engine.Modules": "[0.1.0, )"
         }
+      },
+      "Aether.Physics2D": {
+        "type": "CentralTransitive",
+        "requested": "[2.2.0, )",
+        "resolved": "2.2.0",
+        "contentHash": "/6WSIiXeHYG6JpZHshIBg4nTi2rMMrdzkSUQPdWqjT2xyYOsZSdrfUuF3xWAHHUgq8Rlv07ZLUFV8ml6nIeMDw=="
       }
     }
   }

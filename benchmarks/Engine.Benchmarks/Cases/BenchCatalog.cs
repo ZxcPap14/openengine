@@ -21,5 +21,6 @@ internal static class BenchCatalog
         new SceneSaveBench(Small),
         new SceneLoadBench(Small),
         new PhysicsStepBench(Bodies),
+        new PhysicsAetherStepBench(Bodies),
     ];
 }

@@ -17,4 +17,9 @@
     <PackageVersion Include="Silk.NET.DXGI" Version="2.23.0" />
   </ItemGroup>
 
+  <!-- Physics -->
+  <ItemGroup>
+    <PackageVersion Include="Aether.Physics2D" Version="2.2.0" />
+  </ItemGroup>
+
 </Project>
