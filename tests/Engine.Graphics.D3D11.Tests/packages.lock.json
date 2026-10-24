@@ -142,6 +142,12 @@
       "engine.math": {
         "type": "Project"
       },
+      "engine.ui": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
       "Silk.NET.Direct3D11": {
         "type": "CentralTransitive",
         "requested": "[2.23.0, )",

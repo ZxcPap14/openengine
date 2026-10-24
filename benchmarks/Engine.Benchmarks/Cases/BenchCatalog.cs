@@ -24,5 +24,6 @@ internal static class BenchCatalog
         new PhysicsAetherStepBench(Bodies),
         new AudioMixBench(),
         new InputActionsBench(),
+        new UiBuildBench(),
     ];
 }

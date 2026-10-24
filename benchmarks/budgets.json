@@ -109,6 +109,18 @@
       "budget": 0,
       "absoluteTolerance": 0,
       "source": "internal ceiling: evaluation reads preallocated state arrays and the definitions in place, a steady frame allocates nothing"
+    },
+    "ui.build.128": {
+      "unit": "ms",
+      "budget": 0.1,
+      "absoluteTolerance": 0.01,
+      "source": "internal ceiling: one immediate-mode frame over 128 widgets (a panel, 48 buttons, 48 progress bars, 32 sliders) plus the copy into the sprite array, measured 0.0031 ms; a generous ceiling against accidental per-widget allocations"
+    },
+    "ui.build.128.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "internal ceiling: quads write into a preallocated buffer and widget ids are stored by reference, a steady frame allocates nothing"
     }
   }
 }

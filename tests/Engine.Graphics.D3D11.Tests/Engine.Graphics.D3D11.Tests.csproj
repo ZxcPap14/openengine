@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Engine.Graphics\Engine.Graphics.csproj" />
     <ProjectReference Include="..\..\src\Engine.Graphics.D3D11\Engine.Graphics.D3D11.csproj" />
+    <ProjectReference Include="..\..\src\Engine.UI\Engine.UI.csproj" />
   </ItemGroup>
 
 </Project>

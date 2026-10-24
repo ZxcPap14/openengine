@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\Engine.Physics.Minimal\Engine.Physics.Minimal.csproj" />
     <ProjectReference Include="..\..\src\Engine.Platform.Windows\Engine.Platform.Windows.csproj" />
     <ProjectReference Include="..\..\src\Engine.Runtime\Engine.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Engine.UI\Engine.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>

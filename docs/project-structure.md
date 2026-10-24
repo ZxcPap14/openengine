@@ -65,7 +65,7 @@ Pap14DEV/
 │  ├─ Engine.Physics/           # адаптер Aether (ADR-12): конверсии, хендлы, события
 │  ├─ Engine.Physics.Minimal/   # AABB-физика: тела, сенсоры, raycast, события
 │  ├─ Engine.Audio/             # миксер, командное кольцо, WASAPI-вывод
-│  ├─ Engine.UI/                # (план)
+│  ├─ Engine.UI/                # immediate-mode UI: UiContext, виджеты, якоря
 │  ├─ Engine.Scripting.Lua/     # (план)
 │  └─ Engine.Editor/            # (план)
 ├─ templates/
