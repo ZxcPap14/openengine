@@ -27,5 +27,7 @@ internal static class BenchCatalog
         new UiBuildBench(),
         new TextBuildBench(),
         new ParticlesEmitBench(),
+        new LocalizationGetBench(),
+        new EventsRoundTripBench(),
     ];
 }

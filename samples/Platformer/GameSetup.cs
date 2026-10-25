@@ -36,6 +36,7 @@ internal sealed class GameSetup
     public string SavePath { get; }
     public SpriteInstance[] Sprites { get; }
     public SpriteEmitSystem Emit { get; }
+    public FeedbackSystem Feedback { get; }
     public Entity Game { get; }
     public Entity Player { get; }
     public BodyHandle PlayerHandle { get; }
@@ -49,6 +50,7 @@ internal sealed class GameSetup
         string savePath,
         SpriteInstance[] sprites,
         SpriteEmitSystem emit,
+        FeedbackSystem feedback,
         Entity game,
         Entity player,
         BodyHandle playerHandle)
@@ -61,6 +63,7 @@ internal sealed class GameSetup
         SavePath = savePath;
         Sprites = sprites;
         Emit = emit;
+        Feedback = feedback;
         Game = game;
         Player = player;
         PlayerHandle = playerHandle;
@@ -217,17 +220,21 @@ internal sealed class GameSetup
         world.Set(mover, moverComponent);
 
         // The fixed-step loop is the M2 integration seam: the controller and the gameplay rules run
-        // in the logic phase, the physics step in the physics phase, sprite emission in the update
-        // phase.
+        // in the logic phase, the physics step in the physics phase, sprite emission and the event
+        // feedback in the update phase. The rules publish typed events; the feedback subscriber
+        // turns them into sound and the saved indicator.
         var particles = new ParticleSystem(512);
+        var events = new GameEventChannels();
+        var feedback = new FeedbackSystem(events, sfx);
         var sprites = new SpriteInstance[4096];
-        loop.Logic.Add(new PlayerControllerSystem(physics, actions, buffer, Layers.Solid | Layers.Platform, particles, sfx));
-        loop.Logic.Add(new GameplaySystem(physics, game, player, sensors, (map.Height + 2) * TileSize, particles, sfx), ["player.controller"]);
+        loop.Logic.Add(new PlayerControllerSystem(physics, actions, buffer, Layers.Solid | Layers.Platform, particles, events));
+        loop.Logic.Add(new GameplaySystem(physics, game, player, sensors, (map.Height + 2) * TileSize, particles, events), ["player.controller"]);
         loop.Physics.Add(new PhysicsStepSystem(physics));
         var emit = new SpriteEmitSystem(physics, map, sprites, particles);
         loop.Update.Add(emit);
+        loop.Update.Add(feedback, ["sprites.emit"]);
 
-        return new GameSetup(world, physics, loop, particles, store, savePath, sprites, emit, game, player, playerHandle);
+        return new GameSetup(world, physics, loop, particles, store, savePath, sprites, emit, feedback, game, player, playerHandle);
     }
 
     /// <summary>The level: ground with two pits to cross, floating platforms, side walls. Tile ids

@@ -62,6 +62,7 @@ var buffer = new ActionBuffer(actions);
 // and for a restored save.
 var savePath = Path.Combine(AppContext.BaseDirectory, "platformer-save.scene");
 var setup = GameSetup.Create(map, actions, buffer, sfx, savePath);
+var strings = GameStrings.Create();
 var sprites = setup.Sprites;
 var loop = setup.Loop;
 
@@ -72,7 +73,7 @@ var alpha = 1f;
 var runTime = TimeSpan.Zero;
 
 Console.WriteLine($"Backend: {(device.IsSoftware ? "WARP" : "hardware")}  map: {map.Width}x{map.Height} tiles  bodies: {setup.Physics.BodyCount}  fixed step: 1/60 s");
-Console.WriteLine("A/D or arrows: move, Space/W/Up or gamepad A: jump, Esc: quit");
+Console.WriteLine("A/D or arrows: move, Space/W/Up or gamepad A: jump, L: ru/en, Esc: quit");
 
 while (window.IsOpen)
 {
@@ -112,6 +113,11 @@ while (window.IsOpen)
     }
 
     // HUD and screens are immediate-mode UI in screen space; the world keeps its own camera.
+    if (window.Input.WasPressed(Key.L))
+    {
+        strings.Locale = strings.Locale == GameStrings.Russian ? GameStrings.English : GameStrings.Russian;
+    }
+
     ui.Begin(window.Input.Mouse, window.Width, window.Height);
     var restart = false;
     UiRect? screenPanel = null;
@@ -128,20 +134,26 @@ while (window.IsOpen)
     }
 
     var textCount = 0;
-    textCount += WriteLabel(font, textSprites, textCount, $"Счёт: {gameState.Score}", new Vector2(12, 34), new Vector4(1f, 0.95f, 0.85f, 1f));
-    textCount += WriteLabel(font, textSprites, textCount, $"Время: {runTime.TotalSeconds:F1} с", new Vector2(12, 58), new Vector4(0.8f, 0.85f, 0.95f, 1f));
+    textCount += WriteLabel(font, textSprites, textCount, strings.Get(GameStrings.Score, gameState.Score), new Vector2(12, 34), new Vector4(1f, 0.95f, 0.85f, 1f));
+    textCount += WriteLabel(font, textSprites, textCount, strings.Get(GameStrings.Time, runTime.TotalSeconds), new Vector2(12, 58), new Vector4(0.8f, 0.85f, 0.95f, 1f));
+    if (setup.Feedback.SavedTimer > 0f)
+    {
+        // The feedback subscriber owns the flash; the HUD only reads how long is left.
+        var savedAlpha = System.Math.Min(1f, setup.Feedback.SavedTimer / 0.5f);
+        textCount += WriteLabel(font, textSprites, textCount, strings.Get(GameStrings.Saved), new Vector2(12, 82), new Vector4(0.45f, 0.9f, 0.55f, savedAlpha));
+    }
 
     if (screenPanel is { } screen)
     {
         var died = gameState.Phase == GamePhase.Died;
-        var title = died ? "Вы погибли" : "Победа!";
+        var title = died ? strings.Get(GameStrings.Died) : strings.Get(GameStrings.Won);
         var titleColor = died ? new Vector4(0.95f, 0.4f, 0.35f, 1f) : new Vector4(0.45f, 0.9f, 0.55f, 1f);
         var subtitle = died
-            ? "Нажми «Заново», чтобы попробовать ещё раз"
-            : $"Счёт: {gameState.Score}   Время: {runTime.TotalSeconds:F1} с";
+            ? strings.Get(GameStrings.RestartHint)
+            : strings.Get(GameStrings.WinStats, gameState.Score, $"{runTime.TotalSeconds:F1}");
         textCount += WriteCentered(font, textSprites, textCount, title, screen.X + (screen.Width / 2), screen.Y + 26, titleColor);
         textCount += WriteCentered(font, textSprites, textCount, subtitle, screen.X + (screen.Width / 2), screen.Y + 58, new Vector4(0.9f, 0.93f, 1f, 1f));
-        textCount += WriteCentered(font, textSprites, textCount, "Заново", screen.X + (screen.Width / 2), screen.Y + 104, new Vector4(0.15f, 0.08f, 0.02f, 1f));
+        textCount += WriteCentered(font, textSprites, textCount, strings.Get(GameStrings.Restart), screen.X + (screen.Width / 2), screen.Y + 104, new Vector4(0.15f, 0.08f, 0.02f, 1f));
     }
 
     var uiWritten = ui.End(uiSprites);

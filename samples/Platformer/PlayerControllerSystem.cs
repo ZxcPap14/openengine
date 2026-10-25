@@ -30,7 +30,7 @@ internal sealed class PlayerControllerSystem : ISystem
     private readonly ActionBuffer _buffer;
     private readonly uint _groundMask;
     private readonly ParticleSystem _particles;
-    private readonly Sfx? _sfx;
+    private readonly GameEventChannels _events;
     private float _coyote;
     private bool _wasGrounded;
 
@@ -40,14 +40,14 @@ internal sealed class PlayerControllerSystem : ISystem
         ActionBuffer buffer,
         uint groundMask,
         ParticleSystem particles,
-        Sfx? sfx)
+        GameEventChannels events)
     {
         _world = world;
         _actions = actions;
         _buffer = buffer;
         _groundMask = groundMask;
         _particles = particles;
-        _sfx = sfx;
+        _events = events;
     }
 
     public string Name => "player.controller";
@@ -101,7 +101,7 @@ internal sealed class PlayerControllerSystem : ISystem
                 {
                     velocity.Y = -JumpVelocity;
                     _coyote = 0f;
-                    _sfx?.Jump();
+                    _events.Jumped.Publish(new Jumped());
                 }
                 else if (_actions.WasReleased("Jump") && velocity.Y < 0f)
                 {

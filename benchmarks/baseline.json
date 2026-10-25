@@ -26,7 +26,7 @@
       }
     },
     "AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD | 12 cores": {
-      "capturedAt": "2026-10-25T10:06:27.6228057\u002B00:00",
+      "capturedAt": "2026-10-25T12:15:08.4030155\u002B00:00",
       "runtime": ".NET 10.0.13",
       "operatingSystem": "Microsoft Windows 10.0.19045",
       "metrics": {
@@ -36,11 +36,15 @@
         "ecs.update.100k.alloc": 0,
         "ecs.update.10k": 0.0551,
         "ecs.update.10k.alloc": 0,
+        "events.roundtrip.256": 0.002,
+        "events.roundtrip.256.alloc": 0,
         "frame.cpu.10k": 0.2858,
         "frame.cpu.10k.alloc": 0,
         "frame.sprites.10k": 10000,
         "input.actions.64": 0.0015,
         "input.actions.64.alloc": 0,
+        "localization.get.64": 0.0017,
+        "localization.get.64.alloc": 316,
         "particles.emit.1k": 0.0278,
         "particles.emit.1k.alloc": 0,
         "physics.aether.step.2k": 4.0329,

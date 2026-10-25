@@ -10,7 +10,8 @@ namespace Platformer;
 /// Gameplay rules on top of physics: drives the kinematic platforms, reads the contacts the last
 /// step produced (sensors fire on the tick after the touch, which keeps the outcome deterministic)
 /// and applies damage with a respawn at the checkpoint. Falling off the map has no sensor: the
-/// system checks the position directly.
+/// system checks the position directly. Outcomes are published as typed events; feedback (sound,
+/// the saved indicator) lives in <see cref="FeedbackSystem"/>.
 /// </summary>
 internal sealed class GameplaySystem : ISystem
 {
@@ -20,7 +21,7 @@ internal sealed class GameplaySystem : ISystem
     private readonly Dictionary<BodyHandle, Entity> _sensors;
     private readonly float _killY;
     private readonly ParticleSystem _particles;
-    private readonly Sfx? _sfx;
+    private readonly GameEventChannels _events;
 
     public GameplaySystem(
         IPhysicsWorld physics,
@@ -29,7 +30,7 @@ internal sealed class GameplaySystem : ISystem
         Dictionary<BodyHandle, Entity> sensors,
         float killY,
         ParticleSystem particles,
-        Sfx? sfx)
+        GameEventChannels events)
     {
         _physics = physics;
         _game = game;
@@ -37,7 +38,7 @@ internal sealed class GameplaySystem : ISystem
         _sensors = sensors;
         _killY = killY;
         _particles = particles;
-        _sfx = sfx;
+        _events = events;
     }
 
     public string Name => "gameplay";
@@ -98,10 +99,10 @@ internal sealed class GameplaySystem : ISystem
             switch (sensor.Kind)
             {
                 case SensorKind.Coin:
-                    _sfx?.Coin();
                     sensor.Consumed = true;
                     context.World.Set(entity, sensor);
                     context.World.Get<GameState>(_game).Score++;
+                    _events.Coins.Publish(new CoinCollected(context.World.Get<GameState>(_game).Score));
                     _particles.Emit(
                         _physics.GetState(sensor.Body).Position,
                         new ParticleSpawn(
@@ -129,11 +130,13 @@ internal sealed class GameplaySystem : ISystem
                     state.SaveRequested = true;
                     sensor.Consumed = true;
                     context.World.Set(entity, sensor);
+                    _events.Checkpoints.Publish(new CheckpointReached());
                     break;
 
                 case SensorKind.Finish:
-                    _sfx?.Victory();
+                    var finalScore = context.World.Get<GameState>(_game).Score;
                     context.World.Get<GameState>(_game).Phase = GamePhase.Won;
+                    _events.Won.Publish(new GameWon(finalScore));
                     break;
             }
         }
@@ -156,9 +159,8 @@ internal sealed class GameplaySystem : ISystem
             return;
         }
 
-        _sfx?.Death();
-
         game.Health--;
+        _events.Damage.Publish(new PlayerDamaged(game.Health));
         var player = context.World.Get<PlayerBody>(_player);
         var checkpoint = game.Checkpoint;
         _physics.SetState(player.Body, new BodyState(checkpoint, 0f, Vector2.Zero, 0f, checkpoint, 0f));

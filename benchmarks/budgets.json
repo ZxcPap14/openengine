@@ -145,6 +145,30 @@
       "budget": 0,
       "absoluteTolerance": 0,
       "source": "the pool is allocated in the constructor; a steady frame allocates nothing"
+    },
+    "localization.get.64": {
+      "unit": "ms",
+      "budget": 0.05,
+      "absoluteTolerance": 0.01,
+      "source": "internal ceiling: 64 dictionary lookups plus four formatted HUD strings measured around 0.002 ms locally"
+    },
+    "localization.get.64.alloc": {
+      "unit": "bytes",
+      "budget": 450,
+      "absoluteTolerance": 200,
+      "source": "the 64 lookups are allocation-free; only the four formatted HUD strings allocate, roughly 40-70 bytes each"
+    },
+    "events.roundtrip.256": {
+      "unit": "ms",
+      "budget": 0.1,
+      "absoluteTolerance": 0.03,
+      "source": "internal ceiling: publish 256 fixed-size events and drain them, measured well under 0.01 ms locally"
+    },
+    "events.roundtrip.256.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "the ring is allocated in the constructor; a steady frame allocates nothing"
     }
   }
 }
