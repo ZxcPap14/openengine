@@ -170,6 +170,9 @@ public sealed class SceneDocument
         Entity(id).Components[componentId] = bytes;
     }
 
+    /// <summary>Removes raw component bytes by component id; returns false when absent.</summary>
+    public bool RemoveComponentBytes(Guid id, int componentId) => Entity(id).Components.Remove(componentId);
+
     /// <summary>Attempts to read raw component bytes by component id.</summary>
     public bool TryGetComponentBytes(Guid id, int componentId, out byte[]? bytes) =>
         Entity(id).Components.TryGetValue(componentId, out bytes);

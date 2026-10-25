@@ -183,6 +183,44 @@ public sealed class SetComponentCommand<T> : IDocumentCommand where T : unmanage
     }
 }
 
+/// <summary>Writes raw component bytes, remembering the previous state — including its absence.</summary>
+/// <remarks>
+/// The inspector works on bytes, not on typed values, so this is its write path: it covers known
+/// and unknown component ids alike, and undo restores the exact previous bytes.
+/// </remarks>
+public sealed class SetComponentBytesCommand : IDocumentCommand
+{
+    private readonly Guid _id;
+    private readonly int _componentId;
+    private readonly byte[] _bytes;
+    private byte[]? _previous;
+    private bool _hadPrevious;
+
+    /// <summary>Creates the command.</summary>
+    public SetComponentBytesCommand(Guid id, int componentId, byte[] bytes) =>
+        (_id, _componentId, _bytes) = (id, componentId, bytes);
+
+    /// <inheritdoc />
+    public void Do(SceneDocument document)
+    {
+        _hadPrevious = document.TryGetComponentBytes(_id, _componentId, out _previous);
+        document.SetComponentBytes(_id, _componentId, _bytes);
+    }
+
+    /// <inheritdoc />
+    public void Undo(SceneDocument document)
+    {
+        if (_hadPrevious)
+        {
+            document.SetComponentBytes(_id, _componentId, _previous!);
+        }
+        else
+        {
+            document.RemoveComponentBytes(_id, _componentId);
+        }
+    }
+}
+
 /// <summary>Caches the component id per closed generic type; <c>GetId&lt;T&gt;</c> is not free.</summary>
 internal static class CoreComponentId<T> where T : unmanaged
 {

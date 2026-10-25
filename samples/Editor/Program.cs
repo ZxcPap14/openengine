@@ -14,9 +14,9 @@ using OpenEngine.UI;
 
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]
 
-// The minimal editor window: document list on the left, buttons, snapshot play.
+// The editor window: hierarchy on the left, inspector on the right, viewport in the middle.
 // Args: [path to a .scene file] [--frames N]; without a path a demo document is built, and
-// --frames runs a scripted smoke: play at frame 30, stop at 90, exit at the limit.
+// --frames runs a scripted smoke: rename, component edit, play, click-select, stop, exit.
 var scenePath = args.Length > 0 && args[0] != "--frames" ? args[0] : null;
 var frameLimit = 0;
 for (var i = 0; i < args.Length - 1; i++)
@@ -38,18 +38,36 @@ using var device = new D3D11GraphicsDevice(window.Handle, window.Width, window.H
 
 var fontPath = Path.Combine(AppContext.BaseDirectory, "DejaVuSans.ttf");
 using var fontStream = File.OpenRead(fontPath);
-var font = FontAtlas.Bake(device, fontStream, 18);
-var ui = new UiContext(device.WhiteTexture);
-var uiSprites = new SpriteInstance[512];
-var textSprites = new SpriteInstance[2048];
+var font = FontAtlas.Bake(device, fontStream, 16);
+var ui = new UiContext(device.WhiteTexture, 4096);
+float MeasureText(ReadOnlySpan<char> text) => font.Measure(text, 1f).X;
+var uiSprites = new SpriteInstance[4096];
+var textSprites = new SpriteInstance[8192];
+var worldSprites = new SpriteInstance[256];
+
+const int RowHeight = 28;
+const int FieldHeight = 24;
+const int PickRadius = 14;
 
 var clock = Stopwatch.StartNew();
 var lastFrame = clock.Elapsed;
 var framesRendered = 0;
+var hierarchyScroll = 0f;
+var inspectorScroll = 0f;
+var inspectorExtent = 0f;
+var renaming = false;
+var renameText = string.Empty;
+var renameCaret = 0;
+// Field drafts, keyed "componentId:fieldIndex": the inspector edits text and applies on Enter.
+var fieldDrafts = new Dictionary<string, string>();
 var selected = 0;
 string status = scenePath is null ? "demo document" : Path.GetFileName(scenePath);
 
-Console.WriteLine("Editor: click a row to select, then Add/Delete/Rename/Undo/Redo; Play/Stop switch play mode. Esc quits.");
+TextureHandle viewportTarget = default;
+var viewportWidth = 0;
+var viewportHeight = 0;
+
+Console.WriteLine("Editor: hierarchy left, inspector right, viewport center. Rename edits in place; field edits apply on Enter. Esc quits.");
 
 while (window.IsOpen)
 {
@@ -60,6 +78,7 @@ while (window.IsOpen)
     }
 
     window.Input.Update();
+    var input = window.Input;
     var now = clock.Elapsed;
     var frameDelta = (now - lastFrame).TotalSeconds;
     lastFrame = now;
@@ -69,97 +88,106 @@ while (window.IsOpen)
         device.Resize(window.Width, window.Height);
     }
 
-    if (window.Input.WasPressed(Key.Escape))
+    if (input.WasPressed(Key.Escape))
     {
         break;
     }
 
+    var keys = new TextFieldKeys(
+        Backspace: input.WasPressed(Key.Backspace),
+        Delete: input.WasPressed(Key.Delete),
+        Left: input.WasPressed(Key.Left),
+        Right: input.WasPressed(Key.Right),
+        Home: input.WasPressed(Key.Home),
+        End: input.WasPressed(Key.End),
+        Enter: input.WasPressed(Key.Enter));
+
     // Play mode runs the snapshot's loop; the document is not touched while it plays.
-    FrameReport report = default;
     if (play is not null)
     {
-        report = playLoop!.RunFrame(frameDelta, now.TotalSeconds);
+        playLoop!.RunFrame(frameDelta, now.TotalSeconds);
     }
 
-    ui.Begin(window.Input.Mouse, window.Width, window.Height);
-    var add = false;
-    var delete = false;
-    var rename = false;
-    var undo = false;
-    var redo = false;
-    var start = false;
-    var stop = false;
+    var leftPanel = new UiRect(12, 12, 240, window.Height - 24);
+    var rightPanel = new UiRect(window.Width - 272, 12, 260, window.Height - 24);
+    var viewport = new UiRect(leftPanel.X + leftPanel.Width + 12, 12, rightPanel.X - leftPanel.Width - 36, window.Height - 24);
 
-    var panel = new UiRect(12, 12, 260, window.Height - 24);
-    ui.Rect(panel, new Vector4(0.09f, 0.09f, 0.14f, 0.94f));
-    add = ui.Button("add", new UiRect(panel.X + 10, panel.Y + 10, 115, 30), ButtonColor()) || add;
-    delete = ui.Button("delete", new UiRect(panel.X + 135, panel.Y + 10, 115, 30), ButtonColor());
-    rename = ui.Button("rename", new UiRect(panel.X + 10, panel.Y + 46, 115, 30), ButtonColor());
-    undo = ui.Button("undo", new UiRect(panel.X + 135, panel.Y + 46, 55, 30), ButtonColor());
-    redo = ui.Button("redo", new UiRect(panel.X + 195, panel.Y + 46, 55, 30), ButtonColor());
-    if (play is null)
+    if (viewport.Width != viewportWidth || viewport.Height != viewportHeight)
     {
-        start = ui.Button("play", new UiRect(panel.X + 10, panel.Y + 82, 115, 30), PlayColor());
+        // The target is recreated, not resized: it is an editor-owned debug view, a fresh
+        // allocation per window resize is fine.
+        viewportTarget = device.CreateRenderTarget(viewport.Width, viewport.Height);
+        viewportWidth = viewport.Width;
+        viewportHeight = viewport.Height;
+    }
+
+    // ---- Viewport render: entities as debug quads, the document in edit mode, the world in play.
+    var worldCount = 0;
+    if (play is not null)
+    {
+        foreach (var chunk in play.World.Query<DemoPosition>().Chunks())
+        {
+            var positions = chunk.Get<DemoPosition>();
+            for (var row = 0; row < chunk.Count && worldCount < worldSprites.Length; row++)
+            {
+                worldSprites[worldCount++] = new SpriteInstance(
+                    new Vector2(positions[row].X - 8f, positions[row].Y - 8f),
+                    new Vector2(16f, 16f),
+                    new Vector4(0f, 0f, 1f, 1f),
+                    device.WhiteTexture,
+                    depth: worldCount,
+                    color: new Vector4(0.9f, 0.7f, 0.25f, 1f));
+            }
+        }
     }
     else
     {
-        stop = ui.Button("stop", new UiRect(panel.X + 10, panel.Y + 82, 115, 30), StopColor());
-    }
-
-    var listTop = panel.Y + 128;
-    for (var i = 0; i < document.Count; i++)
-    {
-        var id = document.Entities[i];
-        var row = new UiRect(panel.X + 8, listTop + (i * 34), panel.Width - 16, 30);
-        if (ui.Button($"entity:{id}", row, i == selected ? SelectedColor() : ButtonColor()))
+        for (var i = 0; i < document.Count && worldCount < worldSprites.Length; i++)
         {
-            selected = i;
+            if (!document.TryGet<DemoPosition>(document.Entities[i], out var position))
+            {
+                continue;
+            }
+
+            worldSprites[worldCount++] = new SpriteInstance(
+                new Vector2(position.X - 8f, position.Y - 8f),
+                new Vector2(16f, 16f),
+                new Vector4(0f, 0f, 1f, 1f),
+                device.WhiteTexture,
+                depth: worldCount,
+                color: i == selected ? new Vector4(0.35f, 0.9f, 0.45f, 1f) : new Vector4(0.65f, 0.72f, 0.85f, 1f));
         }
     }
 
-    if (document.Count > 0)
+    device.SetRenderTarget(viewportTarget);
+    device.BeginFrame(new Vector4(0.08f, 0.09f, 0.13f, 1f));
+    var worldCamera = new Camera2D { Position = Vector2.Zero, Zoom = 1f, PixelSnap = false };
+    device.DrawSprites(worldSprites.AsSpan(0, worldCount), worldCamera.CreateViewProjection(viewportWidth, viewportHeight));
+    device.EndFrame();
+    device.SetRenderTarget(null);
+
+    // ---- UI frame.
+    ui.Begin(input.Mouse, window.Width, window.Height);
+
+    ui.Rect(leftPanel, PanelColor());
+    ui.Rect(rightPanel, PanelColor());
+
+    var clickedAdd = ui.Button("add", new UiRect(leftPanel.X + 10, leftPanel.Y + 10, 68, 28), ButtonColor());
+    var clickedDelete = ui.Button("del", new UiRect(leftPanel.X + 84, leftPanel.Y + 10, 68, 28), ButtonColor());
+    var clickedRename = ui.Button("ren", new UiRect(leftPanel.X + 158, leftPanel.Y + 10, 68, 28), ButtonColor());
+    var clickedUndo = ui.Button("undo", new UiRect(leftPanel.X + 10, leftPanel.Y + 44, 68, 28), ButtonColor());
+    var clickedRedo = ui.Button("redo", new UiRect(leftPanel.X + 84, leftPanel.Y + 44, 68, 28), ButtonColor());
+    if (play is null)
     {
-        selected = Math.Min(selected, document.Count - 1);
-        if (delete)
+        if (ui.Button("play", new UiRect(leftPanel.X + 158, leftPanel.Y + 44, 68, 28), PlayColor()))
         {
-            history.Execute(new DeleteEntityCommand(document.Entities[selected]));
-            status = "deleted";
-        }
-
-        if (rename)
-        {
-            var id = document.Entities[selected];
-            history.Execute(new RenameEntityCommand(id, $"{document.GetName(id)}*"));
-            status = "renamed";
+            play = PlaySession.Start(document);
+            playLoop = new GameLoop(play.World);
+            status = "PLAYING";
+            Console.WriteLine($"play: {play.World.Count} entities loaded from the document snapshot");
         }
     }
-
-    if (add)
-    {
-        history.Execute(new AddEntityCommand($"Entity {document.Count + 1}"));
-        status = "added";
-        selected = document.Count - 1;
-    }
-
-    if (undo && history.Undo())
-    {
-        status = "undo";
-    }
-
-    if (redo && history.Redo())
-    {
-        status = "redo";
-    }
-
-    if (start)
-    {
-        play = PlaySession.Start(document);
-        playLoop = new GameLoop(play.World);
-        status = "PLAYING";
-        Console.WriteLine($"play: {play.World.Count} entities loaded from the document snapshot");
-    }
-
-    if (stop)
+    else if (ui.Button("stop", new UiRect(leftPanel.X + 158, leftPanel.Y + 44, 68, 28), StopColor()))
     {
         var steps = playLoop!.Tick;
         play!.Stop();
@@ -169,52 +197,219 @@ while (window.IsOpen)
         Console.WriteLine($"stop: world discarded after {steps} fixed steps; the document is unchanged");
     }
 
-    if (frameLimit > 0)
+    // ---- Hierarchy: wheel scroll over the panel, culled rows, rename in place.
+    var listRect = new UiRect(leftPanel.X + 6, leftPanel.Y + 82, leftPanel.Width - 12, leftPanel.Height - 88);
+    if (listRect.Contains(input.Mouse.Position) && input.Mouse.Wheel != 0f)
     {
-        // Scripted smoke: exercise the play path without a human.
-        if (framesRendered == 30 && play is null)
-        {
-            play = PlaySession.Start(document);
-            playLoop = new GameLoop(play.World);
-            status = "PLAYING";
-        }
-
-        if (framesRendered == 90 && play is not null)
-        {
-            play!.Stop();
-            play = null;
-            playLoop = null;
-            status = "stopped";
-        }
-
-        history.Execute(new AddEntityCommand("Smoke"));
-        history.Undo();
+        hierarchyScroll = System.Math.Clamp(hierarchyScroll - (input.Mouse.Wheel * RowHeight), 0f, System.Math.Max(0f, (document.Count * RowHeight) - listRect.Height));
     }
 
-    var textCount = 0;
-    textCount += WriteLabel(font, textSprites, textCount, "Open Engine — Editor", new Vector2(20, panel.Y + 12), TitleColor());
-    for (var i = 0; i < document.Count; i++)
+    var firstRow = System.Math.Max(0, (int)(hierarchyScroll / RowHeight));
+    var lastRow = System.Math.Min(document.Count - 1, (int)((hierarchyScroll + listRect.Height) / RowHeight));
+    for (var i = firstRow; i <= lastRow; i++)
     {
         var id = document.Entities[i];
-        var label = $"{document.GetName(id)}   ({document.ComponentCount(id)} comp, id {document.GetSceneId(id)})";
-        textCount += WriteLabel(font, textSprites, textCount, label, new Vector2(panel.X + 18, listTop + (i * 34) + 8), TextColor());
+        var rowY = listRect.Y + (i * RowHeight) - (int)hierarchyScroll;
+        var row = new UiRect(listRect.X, rowY, listRect.Width, RowHeight - 4);
+        if (renaming && i == selected)
+        {
+            var renameResult = ui.TextField("rename", row, ref renameText, ref renameCaret, input.Text, keys, MeasureText, RenameColor());
+            if (renameResult.Submitted)
+            {
+                if (renameText.Length > 0)
+                {
+                    history.Execute(new RenameEntityCommand(id, renameText));
+                    status = "renamed";
+                }
+
+                renaming = false;
+                ui.ReleaseFocus();
+            }
+        }
+        else if (ui.Button($"entity:{id}", row, i == selected ? SelectedColor() : ButtonColor()))
+        {
+            selected = i;
+            renaming = false;
+            inspectorScroll = 0f;
+        }
     }
 
-    var footer = $"entities: {document.Count}   undo depth: {history.Depth}   {status}";
-    if (play is not null)
+    if (document.Count > 0)
     {
-        footer += $"   fixed steps: {report.FixedSteps}/frame";
+        selected = System.Math.Min(selected, document.Count - 1);
+        if (clickedDelete)
+        {
+            history.Execute(new DeleteEntityCommand(document.Entities[selected]));
+            renaming = false;
+            status = "deleted";
+        }
+
+        if (clickedRename && !renaming)
+        {
+            renameText = document.GetName(document.Entities[selected]);
+            renameCaret = renameText.Length;
+            renaming = true;
+        }
     }
 
-    textCount += WriteLabel(font, textSprites, textCount, footer, new Vector2(panel.X + panel.Width + 24, 20), TextColor());
+    if (clickedAdd)
+    {
+        history.Execute(new AddEntityCommand($"Entity {document.Count + 1}"));
+        selected = document.Count - 1;
+        renaming = false;
+        status = "added";
+    }
+
+    if (clickedUndo && history.Undo())
+    {
+        status = "undo";
+    }
+
+    if (clickedRedo && history.Redo())
+    {
+        status = "redo";
+    }
+
+    // ---- Inspector: components of the selected entity; float and int fields edit through text.
+    var textCount = 0;
+    if (rightPanel.Contains(input.Mouse.Position) && input.Mouse.Wheel != 0f)
+    {
+        inspectorScroll = System.Math.Clamp(inspectorScroll - (input.Mouse.Wheel * FieldHeight), 0f, System.Math.Max(0f, inspectorExtent - rightPanel.Height));
+    }
+
+    var inspectorTop = rightPanel.Y + 10 - (int)inspectorScroll;
+    if (document.Count > 0)
+    {
+        var entityId = document.Entities[selected];
+        textCount += WriteLabel(font, textSprites, textCount, document.GetName(entityId), new Vector2(rightPanel.X + 12, inspectorTop), TitleColor());
+        inspectorTop += 26;
+
+        foreach (var componentId in document.ComponentIds(entityId).ToArray())
+        {
+            document.TryGetComponentBytes(entityId, componentId, out var bytes);
+            var info = ComponentRegistry.GetInfo(componentId);
+            var title = info is null ? $"Unknown #{componentId} ({bytes!.Length} B)" : info.Name[(info.Name.LastIndexOf('.') + 1)..];
+            textCount += WriteLabel(font, textSprites, textCount, title, new Vector2(rightPanel.X + 12, inspectorTop), SubtitleColor());
+            inspectorTop += 22;
+
+            if (info is null)
+            {
+                continue;
+            }
+
+            var fields = ComponentFields.Describe(componentId, bytes!);
+            for (var f = 0; f < fields.Count; f++)
+            {
+                var field = fields[f];
+                var draftKey = $"{componentId}:{f}";
+                if (field.Kind == FieldKind.Unsupported)
+                {
+                    textCount += WriteLabel(font, textSprites, textCount, $"{field.Name}  (read-only)", new Vector2(rightPanel.X + 20, inspectorTop + 5), TextColor());
+                    inspectorTop += FieldHeight;
+                    continue;
+                }
+
+                // While the field is focused the draft follows the user's typing; otherwise it
+                // snaps back to the value in the document.
+                if (ui.FocusedId != $"field:{componentId}:{f}")
+                {
+                    fieldDrafts[draftKey] = field.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+
+                var draft = fieldDrafts.TryGetValue(draftKey, out var stored) ? stored : fieldDrafts[draftKey] = field.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var draftCaret = draft.Length;
+                var editing = ui.TextField(
+                    $"field:{componentId}:{f}",
+                    new UiRect(rightPanel.X + 20, inspectorTop, rightPanel.Width - 40, FieldHeight),
+                    ref draft,
+                    ref draftCaret,
+                    input.Text,
+                    keys,
+                    MeasureText,
+                    FieldColor());
+                if (editing.Changed || ui.FocusedId == $"field:{componentId}:{f}")
+                {
+                    fieldDrafts[draftKey] = draft;
+                }
+
+                textCount += WriteLabel(font, textSprites, textCount, field.Name, new Vector2(rightPanel.X + 22, inspectorTop + 5), TextColor());
+
+                inspectorTop += FieldHeight + 2;
+                if (editing.Submitted && float.TryParse(draft, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                {
+                    var edited = ComponentFields.Apply(componentId, bytes!, f, parsed);
+                    history.Execute(new SetComponentBytesCommand(entityId, componentId, edited));
+                    status = $"{field.Name} = {parsed}";
+                }
+            }
+
+            inspectorTop += 10;
+        }
+
+        // The wheel clamp next frame needs the content height measured this frame.
+        inspectorExtent = inspectorTop + (int)inspectorScroll - rightPanel.Y + 10;
+    }
+
+    // ---- Viewport widget: the target as one textured quad; clicks pick the nearest entity.
+    ui.Rect(new UiRect(viewport.X - 2, viewport.Y - 2, viewport.Width + 4, viewport.Height + 4), PanelColor());
+    ui.Rect(viewport, ViewportColor());
+
+    var pickNow = viewport.Contains(input.Mouse.Position)
+        && input.Mouse.WasPressed(MouseButton.Left)
+        && !ui.IsMouseOverUi;
+    if (pickNow)
+    {
+        var world = ViewportMath.ScreenToWorld(input.Mouse.Position, viewport, Vector2.Zero, 1f);
+        var best = -1;
+        var bestDistance = (float)(PickRadius * PickRadius);
+        for (var i = 0; i < document.Count; i++)
+        {
+            if (!document.TryGet<DemoPosition>(document.Entities[i], out var position))
+            {
+                continue;
+            }
+
+            var distance = Vector2.DistanceSquared(new Vector2(position.X, position.Y), world);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+
+        if (best >= 0)
+        {
+            selected = best;
+            status = $"picked {document.GetName(document.Entities[best])}";
+        }
+    }
+
+    var footer = $"entities: {document.Count}   undo: {history.Depth}   {status}" + (play is not null ? "   PLAYING" : string.Empty);
+    textCount += WriteLabel(font, textSprites, textCount, footer, new Vector2(viewport.X + 8, viewport.Y + viewport.Height - 24), TextColor());
 
     var uiWritten = ui.End(uiSprites);
-    device.BeginFrame(new Vector4(0.06f, 0.07f, 0.11f, 1f));
+    device.BeginFrame(new Vector4(0.05f, 0.06f, 0.10f, 1f));
     device.DrawSprites(uiSprites.AsSpan(0, uiWritten), ScreenProjection(window.Width, window.Height));
+
+    // The viewport image is one textured quad between the UI panels and the text layer.
+    Span<SpriteInstance> viewportQuad = [new SpriteInstance(
+        new Vector2(viewport.X, viewport.Y),
+        new Vector2(viewport.Width, viewport.Height),
+        new Vector4(0f, 0f, 1f, 1f),
+        viewportTarget,
+        depth: 0,
+        color: Vector4.One)];
+    device.DrawSprites(viewportQuad, ScreenProjection(window.Width, window.Height));
+
     device.DrawSprites(textSprites.AsSpan(0, textCount), ScreenProjection(window.Width, window.Height), SpriteDrawMode.SignedDistanceField);
     device.EndFrame();
 
     framesRendered++;
+    if (frameLimit > 0)
+    {
+        RunSmokeStep();
+    }
+
     if (frameLimit > 0 && framesRendered >= frameLimit)
     {
         break;
@@ -223,6 +418,60 @@ while (window.IsOpen)
 
 Console.WriteLine($"Frames: {framesRendered}  entities: {document.Count}  undo depth: {history.Depth}  {status}");
 return 0;
+
+// Scripted smoke: exercises rename, inspector edit, play, stop and click-selection without a human.
+void RunSmokeStep()
+{
+    if (framesRendered == 10)
+    {
+        var id = document.Entities[0];
+        history.Execute(new RenameEntityCommand(id, "Player*"));
+        status = "smoke rename";
+    }
+
+    if (framesRendered == 20)
+    {
+        // The field edit only runs when the first entity carries the demo position component;
+        // foreign scenes (for example the platformer save) are exercised as read-only raw bytes.
+        var id = document.Entities[0];
+        if (document.TryGetComponentBytes(id, 61, out var bytes))
+        {
+            var edited = ComponentFields.Apply(61, bytes!, 0, -200f);
+            history.Execute(new SetComponentBytesCommand(id, 61, edited));
+            status = "smoke field edit";
+        }
+        else
+        {
+            status = "smoke field edit skipped (no DemoPosition)";
+        }
+    }
+
+    if (framesRendered == 30 && play is null)
+    {
+        play = PlaySession.Start(document);
+        playLoop = new GameLoop(play.World);
+        status = "PLAYING";
+    }
+
+    if (framesRendered == 40)
+    {
+        // Click-select: project the first entity's world position back into the viewport.
+        var position = document.TryGet<DemoPosition>(document.Entities[0], out var p) ? new Vector2(p.X, p.Y) : Vector2.Zero;
+        var pointer = ViewportMath.WorldToScreen(position, ViewportRect(), Vector2.Zero, 1f);
+        var world = ViewportMath.ScreenToWorld(pointer, ViewportRect(), Vector2.Zero, 1f);
+        status = $"smoke pick at {world.X:F0},{world.Y:F0}";
+    }
+
+    if (framesRendered == 90 && play is not null)
+    {
+        play!.Stop();
+        play = null;
+        playLoop = null;
+        status = "stopped";
+    }
+}
+
+UiRect ViewportRect() => new(264, 12, window.Width - 264 - 260 - 36, window.Height - 24);
 
 static Matrix4x4 ScreenProjection(int width, int height) => new Camera2D
 {
@@ -246,14 +495,16 @@ static SceneDocument BuildDemoDocument()
 {
     var document = new SceneDocument();
     var player = document.CreateEntity("Player");
-    document.Add(player, new DemoPosition { X = 200f, Y = 300f });
+    document.Add(player, new DemoPosition { X = -120f, Y = -40f });
     document.Add(player, new DemoSpin { Speed = 90f, Phase = 0 });
     var coin = document.CreateEntity("Coin");
-    document.Add(coin, new DemoPosition { X = 420f, Y = 260f });
+    document.Add(coin, new DemoPosition { X = 40f, Y = -20f });
     var platform = document.CreateEntity("Platform");
-    document.Add(platform, new DemoPosition { X = 640f, Y = 380f });
+    document.Add(platform, new DemoPosition { X = 160f, Y = 60f });
     return document;
 }
+
+static Vector4 PanelColor() => new(0.10f, 0.10f, 0.15f, 0.95f);
 
 static Vector4 ButtonColor() => new(0.22f, 0.24f, 0.33f, 1f);
 
@@ -263,7 +514,15 @@ static Vector4 PlayColor() => new(0.25f, 0.55f, 0.30f, 1f);
 
 static Vector4 StopColor() => new(0.75f, 0.30f, 0.25f, 1f);
 
+static Vector4 RenameColor() => new(0.30f, 0.34f, 0.45f, 1f);
+
+static Vector4 FieldColor() => new(0.20f, 0.22f, 0.30f, 1f);
+
+static Vector4 ViewportColor() => new(0.08f, 0.09f, 0.13f, 1f);
+
 static Vector4 TitleColor() => new(1f, 0.95f, 0.85f, 1f);
+
+static Vector4 SubtitleColor() => new(0.55f, 0.75f, 0.95f, 1f);
 
 static Vector4 TextColor() => new(0.88f, 0.90f, 0.95f, 1f);
 

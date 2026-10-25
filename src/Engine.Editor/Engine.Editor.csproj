@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Engine.Core\Engine.Core.csproj" />
     <ProjectReference Include="..\Engine.Runtime\Engine.Runtime.csproj" />
+    <ProjectReference Include="..\Engine.UI\Engine.UI.csproj" />
   </ItemGroup>
 
 </Project>

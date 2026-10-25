@@ -43,7 +43,8 @@
         "type": "Project",
         "dependencies": {
           "Engine.Core": "[0.1.0, )",
-          "Engine.Runtime": "[0.1.0, )"
+          "Engine.Runtime": "[0.1.0, )",
+          "Engine.UI": "[0.1.0, )"
         }
       },
       "engine.graphics": {
