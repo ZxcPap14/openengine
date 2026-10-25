@@ -21,7 +21,9 @@ public static class SceneMigration
     {
         ArgumentNullException.ThrowIfNull(stream);
 
+        var original = stream;
         long start = stream.CanSeek ? stream.Position : 0;
+        int version;
         using (var probe = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true))
         {
             var magic = probe.ReadBytes(SceneFormat.Magic.Length);
@@ -30,7 +32,7 @@ public static class SceneMigration
                 throw new SceneFormatException("Stream is not a scene: bad signature.");
             }
 
-            var version = probe.ReadInt32();
+            version = probe.ReadInt32();
             if (version == SceneFormat.CurrentVersion)
             {
                 if (stream.CanSeek)
@@ -47,14 +49,38 @@ public static class SceneMigration
                     $"Scene version {version} cannot be read; this build reads versions " +
                     $"{SceneFormat.OldestVersion}..{SceneFormat.CurrentVersion}.");
             }
+        }
 
-            stream.Position = start;
-            return version switch
+        while (version != SceneFormat.CurrentVersion)
+        {
+            // Every step reads its input from the start; ReadVersion left it mid-stream.
+            stream.Position = ReferenceEquals(stream, original) ? start : 0;
+            var upgraded = version switch
             {
                 1 => UpgradeV1ToV2(stream),
+                2 => UpgradeV2ToV3(stream),
                 _ => throw new SceneFormatException($"No migration from version {version}."),
             };
+
+            if (!ReferenceEquals(stream, original))
+            {
+                stream.Dispose();
+            }
+
+            stream = upgraded;
+            version = ReadVersion(stream);
         }
+
+        // ReadVersion left the stream mid-header; the reader expects it at the start.
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static int ReadVersion(Stream stream)
+    {
+        stream.Position = SceneFormat.Magic.Length;
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        return reader.ReadInt32();
     }
 
     private static MemoryStream UpgradeV1ToV2(Stream input)
@@ -70,7 +96,9 @@ public static class SceneMigration
             throw new SceneFormatException($"Migration from version 1 got version {sourceVersion}.");
         }
 
-        writer.Write(SceneFormat.CurrentVersion);
+        // The output is a version 2 scene, whatever the current version is: the next loop
+        // iteration upgrades it further.
+        writer.Write(2);
 
         // Type table is identical in both versions: version 2 only adds an id per entity.
         var typeCount = reader.ReadInt32();
@@ -94,6 +122,77 @@ public static class SceneMigration
         {
             var entityId = i + 1;
             writer.Write(entityId);
+
+            var components = reader.ReadInt32();
+            if (components < 0)
+            {
+                throw new SceneFormatException($"Entity {i} declares {components} components.");
+            }
+
+            writer.Write(components);
+            for (var c = 0; c < components; c++)
+            {
+                var id = reader.ReadInt32();
+                var size = reader.ReadInt32();
+                if (size < 0 || size > SceneFormat.MaxComponentSize)
+                {
+                    throw new SceneFormatException($"Component {id} has size {size}; the limit is {SceneFormat.MaxComponentSize}.");
+                }
+
+                var data = reader.ReadBytes(size);
+                if (data.Length != size)
+                {
+                    throw new SceneFormatException($"Scene ended inside component {id} of entity {i}.");
+                }
+
+                writer.Write(id);
+                writer.Write(size);
+                writer.Write(data);
+            }
+        }
+
+        output.Position = 0;
+        return output;
+    }
+
+    private static MemoryStream UpgradeV2ToV3(Stream input)
+    {
+        using var reader = new BinaryReader(input, Encoding.UTF8, leaveOpen: true);
+        var output = new MemoryStream();
+        using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
+
+        writer.Write(reader.ReadBytes(SceneFormat.Magic.Length));
+        var sourceVersion = reader.ReadInt32();
+        if (sourceVersion != 2)
+        {
+            throw new SceneFormatException($"Migration from version 2 got version {sourceVersion}.");
+        }
+
+        writer.Write(3);
+
+        // Type table is identical in both versions: version 3 only adds fields per entity.
+        var typeCount = reader.ReadInt32();
+        writer.Write(typeCount);
+        for (var i = 0; i < typeCount; i++)
+        {
+            writer.Write(reader.ReadInt32());   // id
+            writer.Write(reader.ReadInt32());   // size
+            writer.Write(reader.ReadUInt64());  // layout hash
+            writer.Write(reader.ReadString());  // name
+        }
+
+        var entityCount = reader.ReadInt32();
+        if (entityCount < 0)
+        {
+            throw new SceneFormatException($"Entity count {entityCount} is negative.");
+        }
+
+        writer.Write(entityCount);
+        for (var i = 0; i < entityCount; i++)
+        {
+            writer.Write(reader.ReadInt32());  // scene id
+            writer.Write(string.Empty);        // v3 entity name; v2 had none
+            writer.Write(0);                   // v3 parent scene id; v2 had none
 
             var components = reader.ReadInt32();
             if (components < 0)

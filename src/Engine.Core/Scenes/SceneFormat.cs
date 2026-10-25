@@ -6,8 +6,12 @@ namespace OpenEngine.Core.Scenes;
 public static class SceneFormat
 {
     /// <summary>Current format version; bumped when the layout changes.</summary>
-    /// <remarks>Version 2 added a stable scene id per entity.</remarks>
-    public const int CurrentVersion = 2;
+    /// <remarks>
+    /// <para>Version 2 added a stable scene id per entity.</para>
+    /// <para>Version 3 added a name and a parent scene id per entity (0 = root); both serve the
+    /// editor, which keeps names and hierarchy as document state.</para>
+    /// </remarks>
+    public const int CurrentVersion = 3;
 
     /// <summary>Oldest version the reader can still upgrade.</summary>
     public const int OldestVersion = 1;
@@ -52,12 +56,16 @@ public sealed record SceneUnknownComponent(int SceneId, int ComponentId, byte[] 
 /// <param name="SkippedComponentIds">Component ids kept in the file but unknown to this build.</param>
 /// <param name="SceneIds">Stable scene id of each created entity.</param>
 /// <param name="Unknown">Raw components that were skipped and can be written back.</param>
+/// <param name="Names">Entity name per scene id; empty when the file or migration carried none.</param>
+/// <param name="ParentSceneIds">Parent scene id per scene id; 0 means a root entity.</param>
 public sealed record SceneLoadReport(
     int EntityCount,
     int ComponentCount,
     IReadOnlyList<int> SkippedComponentIds,
     IReadOnlyDictionary<Entity, int> SceneIds,
-    IReadOnlyList<SceneUnknownComponent> Unknown);
+    IReadOnlyList<SceneUnknownComponent> Unknown,
+    IReadOnlyDictionary<int, string> Names,
+    IReadOnlyDictionary<int, int> ParentSceneIds);
 
 /// <summary>Result of reading a scene: the report plus the id mapping used to build it.</summary>
 /// <param name="Report">Summary of the load.</param>

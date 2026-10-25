@@ -152,6 +152,94 @@ public sealed class SceneTests
         Assert.Equal(2, result.Report.EntityCount);
         Assert.Equal([1, 2], result.Entities.Keys.Order());
         Assert.NotEqual(result.Entities[1], result.Entities[2]);
+
+        // The migration chain (v1 -> v2 -> v3) fills the new fields with defaults.
+        Assert.All(result.Report.Names.Values, name => Assert.Equal(string.Empty, name));
+        Assert.All(result.Report.ParentSceneIds.Values, parent => Assert.Equal(0, parent));
+    }
+
+    [Fact]
+    public void VersionTwoSceneIsMigratedToUnnamedRoots()
+    {
+        using var stream = WriteV2(7, 9);
+
+        var result = SceneReader.Read(stream, new World());
+
+        Assert.Equal(2, result.Report.EntityCount);
+        Assert.Equal([7, 9], result.Entities.Keys.Order());
+        Assert.All(result.Report.Names.Values, name => Assert.Equal(string.Empty, name));
+        Assert.All(result.Report.ParentSceneIds.Values, parent => Assert.Equal(0, parent));
+    }
+
+    [Fact]
+    public void NamesAndParentsRoundTrip()
+    {
+        var source = new World();
+        var player = source.Create();
+        var coin = source.Create();
+        var spark = source.Create();
+        source.Add(coin, new Health { Value = 3 });
+
+        using var stream = new MemoryStream();
+        SceneWriter.Write(
+            source,
+            stream,
+            new Dictionary<Entity, int> { [player] = 1, [coin] = 2, [spark] = 3 },
+            extras: null,
+            names: new Dictionary<Entity, string> { [player] = "Player", [coin] = "Coin", [spark] = "Spark" },
+            parentSceneIds: new Dictionary<Entity, int> { [coin] = 1, [spark] = 2 });
+        stream.Position = 0;
+
+        var result = SceneReader.Read(stream, new World());
+
+        Assert.Equal("Player", result.Report.Names[1]);
+        Assert.Equal("Coin", result.Report.Names[2]);
+        Assert.Equal("Spark", result.Report.Names[3]);
+        Assert.Equal(0, result.Report.ParentSceneIds[1]);
+        Assert.Equal(1, result.Report.ParentSceneIds[2]);
+        Assert.Equal(2, result.Report.ParentSceneIds[3]);
+    }
+
+    [Fact]
+    public void EntitiesWithoutMetaAreUnnamedRoots()
+    {
+        var source = new World();
+        source.Add(source.Create(), new Health { Value = 1 });
+        source.Add(source.Create(), new Health { Value = 2 });
+
+        using var stream = new MemoryStream();
+        SceneWriter.Write(source, stream);
+        stream.Position = 0;
+
+        var result = SceneReader.Read(stream, new World());
+
+        Assert.Equal(2, result.Report.EntityCount);
+        Assert.All(result.Report.Names.Values, name => Assert.Equal(string.Empty, name));
+        Assert.All(result.Report.ParentSceneIds.Values, parent => Assert.Equal(0, parent));
+    }
+
+    [Fact]
+    public void MissingParentSceneIdIsRejected()
+    {
+        using var stream = WriteV3((1, "A", 5));
+
+        Assert.Throws<SceneFormatException>(() => SceneReader.Read(stream, new World()));
+    }
+
+    [Fact]
+    public void SelfParentIsRejected()
+    {
+        using var stream = WriteV3((1, "A", 1));
+
+        Assert.Throws<SceneFormatException>(() => SceneReader.Read(stream, new World()));
+    }
+
+    [Fact]
+    public void ParentCycleIsRejected()
+    {
+        using var stream = WriteV3((1, "A", 2), (2, "B", 1));
+
+        Assert.Throws<SceneFormatException>(() => SceneReader.Read(stream, new World()));
     }
 
     [Fact]
@@ -277,6 +365,8 @@ public sealed class SceneTests
             writer.Write("Health");
             writer.Write(1);
             writer.Write(1);
+            writer.Write(string.Empty);
+            writer.Write(0);
             writer.Write(1);
             writer.Write(2);
             writer.Write(4);
@@ -321,8 +411,12 @@ public sealed class SceneTests
             writer.Write(0);
             writer.Write(2);
             writer.Write(5);
+            writer.Write(string.Empty);
+            writer.Write(0);
             writer.Write(0);
             writer.Write(5);
+            writer.Write(string.Empty);
+            writer.Write(0);
             writer.Write(0);
         }
 
@@ -345,7 +439,7 @@ public sealed class SceneTests
         Assert.Contains("Health", json);
         Assert.Contains("2.5", json);
         Assert.Contains("42", json);
-        Assert.StartsWith("{\n  \"version\": 2", json);
+        Assert.StartsWith($"{{\n  \"version\": {SceneFormat.CurrentVersion}", json);
     }
 
     [Fact]
@@ -354,6 +448,48 @@ public sealed class SceneTests
         var json = SceneJsonExporter.Export(new World());
 
         Assert.Contains("\"entities\": []", json);
+    }
+
+    private static MemoryStream WriteV2(params int[] sceneIds)
+    {
+        var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(SceneFormat.Magic);
+            writer.Write(2);
+            writer.Write(0);
+            writer.Write(sceneIds.Length);
+            foreach (var sceneId in sceneIds)
+            {
+                writer.Write(sceneId);
+                writer.Write(0);
+            }
+        }
+
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static MemoryStream WriteV3(params (int SceneId, string Name, int Parent)[] entities)
+    {
+        var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(SceneFormat.Magic);
+            writer.Write(3);
+            writer.Write(0);
+            writer.Write(entities.Length);
+            foreach (var entity in entities)
+            {
+                writer.Write(entity.SceneId);
+                writer.Write(entity.Name);
+                writer.Write(entity.Parent);
+                writer.Write(0);
+            }
+        }
+
+        stream.Position = 0;
+        return stream;
     }
 
     private static MemoryStream WriteV1(int? unknownId)

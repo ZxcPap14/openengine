@@ -79,6 +79,8 @@ public static class SceneReader
 
         var entities = new Dictionary<int, Entity>(entityCount);
         var sceneIds = new Dictionary<Entity, int>(entityCount);
+        var names = new Dictionary<int, string>(entityCount);
+        var parentSceneIds = new Dictionary<int, int>(entityCount);
         var skipped = new SortedSet<int>();
         var unknown = new List<SceneUnknownComponent>();
         var buffer = new byte[SceneFormat.MaxComponentSize];
@@ -97,9 +99,18 @@ public static class SceneReader
                 throw new SceneFormatException($"Scene id {sceneId} appears twice.");
             }
 
+            var name = reader.ReadString();
+            var parentSceneId = reader.ReadInt32();
+            if (parentSceneId < 0)
+            {
+                throw new SceneFormatException($"Entity {i} has parent scene id {parentSceneId}; parents are 0 or a scene id.");
+            }
+
             var entity = world.Create();
             entities[sceneId] = entity;
             sceneIds[entity] = sceneId;
+            names[sceneId] = name;
+            parentSceneIds[sceneId] = parentSceneId;
 
             var components = reader.ReadInt32();
             if (components < 0 || components > ComponentRegistry.MaxComponents + 1)
@@ -141,8 +152,51 @@ public static class SceneReader
             }
         }
 
+        ValidateParents(parentSceneIds, entityCount);
+
         _ = declared;
-        var report = new SceneLoadReport(entityCount, componentCount, [.. skipped], sceneIds, unknown);
+        var report = new SceneLoadReport(entityCount, componentCount, [.. skipped], sceneIds, unknown, names, parentSceneIds);
         return new SceneReadResult(report, entities);
+    }
+
+    /// <summary>
+    /// Parents must be 0 (root) or an existing scene id, never the entity itself, and the chains
+    /// must be acyclic; a corrupt file must fail here instead of producing a broken hierarchy.
+    /// </summary>
+    private static void ValidateParents(Dictionary<int, int> parentSceneIds, int entityCount)
+    {
+        foreach (var pair in parentSceneIds)
+        {
+            if (pair.Value == 0)
+            {
+                continue;
+            }
+
+            if (pair.Value == pair.Key)
+            {
+                throw new SceneFormatException($"Scene id {pair.Key} is its own parent.");
+            }
+
+            if (!parentSceneIds.ContainsKey(pair.Value))
+            {
+                throw new SceneFormatException(
+                    $"Scene id {pair.Key} has parent {pair.Value}, which the scene does not contain.");
+            }
+        }
+
+        foreach (var pair in parentSceneIds)
+        {
+            var steps = 0;
+            var current = pair.Key;
+            while (parentSceneIds.TryGetValue(current, out var parent) && parent != 0)
+            {
+                current = parent;
+                steps++;
+                if (steps > entityCount)
+                {
+                    throw new SceneFormatException($"Scene id {pair.Key} is part of a parent cycle.");
+                }
+            }
+        }
     }
 }

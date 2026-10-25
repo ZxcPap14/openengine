@@ -33,12 +33,22 @@ public static class SceneWriter
     /// <param name="sceneIds">Known scene id per entity; entities missing here get new ids.</param>
     /// <param name="extras">Raw components to write back, each tagged with its scene id.</param>
     /// <param name="assignedOutput">When given, receives the id used for every entity written.</param>
+    /// <param name="names">
+    /// Entity name per world entity; entities missing here are written unnamed. Editor metadata:
+    /// the runtime itself never reads names.
+    /// </param>
+    /// <param name="parentSceneIds">
+    /// Scene id of the parent entity; missing or unmapped entities are written as roots. The id
+    /// must belong to an entity in this scene; the reader rejects anything else.
+    /// </param>
     public static void Write(
         World world,
         Stream stream,
         IReadOnlyDictionary<Entity, int>? sceneIds,
         IReadOnlyList<SceneUnknownComponent>? extras,
-        IDictionary<Entity, int>? assignedOutput = null)
+        IDictionary<Entity, int>? assignedOutput = null,
+        IReadOnlyDictionary<Entity, string>? names = null,
+        IReadOnlyDictionary<Entity, int>? parentSceneIds = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(stream);
@@ -101,6 +111,11 @@ public static class SceneWriter
                     var extra = extrasById is not null && extrasById.TryGetValue(sceneId, out var list) ? list : [];
                     assignedOutput?.TryAdd(entity, sceneId);
                     writer.Write(sceneId);
+                    writer.Write(names is not null && names.TryGetValue(entity, out var name) ? name : string.Empty);
+                    writer.Write(
+                        parentSceneIds is not null && parentSceneIds.TryGetValue(entity, out var parentSceneId)
+                            ? parentSceneId
+                            : 0);
                     writer.Write(archetype.ComponentIds.Length + extra.Count);
 
                     foreach (var id in archetype.ComponentIds)
