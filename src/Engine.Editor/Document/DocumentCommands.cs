@@ -43,11 +43,12 @@ public sealed class AddEntityCommand : IDocumentCommand
     public void Undo(SceneDocument document) => document.DeleteEntity(_id);
 }
 
-/// <summary>Deletes an entity, keeping everything needed to bring it back verbatim.</summary>
+/// <summary>Deletes an entity with its whole subtree, keeping everything needed to bring it back verbatim.</summary>
 public sealed class DeleteEntityCommand : IDocumentCommand
 {
     private readonly Guid _id;
-    private (string Name, int SceneId, Dictionary<int, byte[]> Components)? _captured;
+    private List<DeletedEntity>? _captured;
+    private int _index;
 
     /// <summary>Creates the command for the entity id.</summary>
     public DeleteEntityCommand(Guid id) => _id = id;
@@ -55,34 +56,101 @@ public sealed class DeleteEntityCommand : IDocumentCommand
     /// <inheritdoc />
     public void Do(SceneDocument document)
     {
-        if (_captured is not null)
+        if (!document.Exists(_id))
         {
-            throw new InvalidOperationException("DeleteEntityCommand was already executed.");
+            throw new InvalidOperationException($"Entity {_id} does not exist; DeleteEntityCommand cannot run.");
         }
 
-        var name = document.GetName(_id);
-        var sceneId = document.GetSceneId(_id);
-        var components = new Dictionary<int, byte[]>();
-        foreach (var componentId in document.ComponentIds(_id).ToArray())
+        _index = document.SubtreeRange(_id).Start;
+        _captured = [];
+        foreach (var entityId in document.Subtree(_id))
         {
-            document.TryGetComponentBytes(_id, componentId, out var bytes);
-            components[componentId] = bytes!;
+            var components = new Dictionary<int, byte[]>();
+            foreach (var componentId in document.ComponentIds(entityId).ToArray())
+            {
+                document.TryGetComponentBytes(entityId, componentId, out var bytes);
+                components[componentId] = bytes!;
+            }
+
+            _captured.Add(new DeletedEntity(
+                entityId, document.GetName(entityId), document.GetSceneId(entityId), document.GetParent(entityId), components));
         }
 
-        _captured = (name, sceneId, components);
         document.DeleteEntity(_id);
     }
 
     /// <inheritdoc />
     public void Undo(SceneDocument document)
     {
-        var (name, sceneId, components) = _captured!.Value;
-        document.CreateEntity(_id, name, sceneId);
-        foreach (var pair in components)
+        // Recreating in captured order appends the subtree as one contiguous, depth-first block;
+        // the links and the exact old placement are restored around it.
+        foreach (var entity in _captured!)
         {
-            document.SetComponentBytes(_id, pair.Key, pair.Value);
+            document.CreateEntity(entity.Id, entity.Name, entity.SceneId);
+            foreach (var pair in entity.Components)
+            {
+                document.SetComponentBytes(entity.Id, pair.Key, pair.Value);
+            }
         }
+
+        foreach (var entity in _captured)
+        {
+            document.SetParentValue(entity.Id, entity.Parent);
+        }
+
+        document.InsertSubtreeAt(_id, _captured[0].Parent, _index);
     }
+
+    private sealed record DeletedEntity(
+        Guid Id, string Name, int SceneId, Guid? Parent, Dictionary<int, byte[]> Components);
+}
+
+/// <summary>Makes an entity the last child of a new parent, keeping its previous placement for undo.</summary>
+public sealed class ReparentCommand : IDocumentCommand
+{
+    private readonly Guid _id;
+    private readonly Guid? _parent;
+    private Guid? _previousParent;
+    private int _previousIndex;
+
+    /// <summary>Creates the command; a null parent makes the entity the last root.</summary>
+    public ReparentCommand(Guid id, Guid? parent) => (_id, _parent) = (id, parent);
+
+    /// <inheritdoc />
+    public void Do(SceneDocument document)
+    {
+        _previousParent = document.GetParent(_id);
+        _previousIndex = document.SubtreeRange(_id).Start;
+        document.SetParent(_id, _parent);
+    }
+
+    /// <inheritdoc />
+    public void Undo(SceneDocument document) =>
+        document.InsertSubtreeAt(_id, _previousParent, _previousIndex);
+}
+
+/// <summary>Moves an entity's subtree to become the sibling right before another entity.</summary>
+public sealed class MoveEntityCommand : IDocumentCommand
+{
+    private readonly Guid _id;
+    private readonly Guid _beforeSibling;
+    private Guid? _previousParent;
+    private int _previousIndex;
+
+    /// <summary>Creates the command; the entity lands under the sibling's parent.</summary>
+    public MoveEntityCommand(Guid id, Guid beforeSibling) => (_id, _beforeSibling) = (id, beforeSibling);
+
+    /// <inheritdoc />
+    public void Do(SceneDocument document)
+    {
+        _previousParent = document.GetParent(_id);
+        _previousIndex = document.SubtreeRange(_id).Start;
+        document.MoveBefore(_id, _beforeSibling);
+    }
+
+    /// <inheritdoc />
+    public void Undo(SceneDocument document) =>
+        document.InsertSubtreeAt(_id, _previousParent, _previousIndex);
 }
 
 /// <summary>Renames an entity.</summary>

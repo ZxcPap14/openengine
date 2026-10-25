@@ -103,13 +103,13 @@ public sealed class DocumentTests
         var loaded = DocumentSerializer.Read(stream);
 
         Assert.Equal(document.Count, loaded.Count);
-        // Names are editor metadata: the binary scene format does not carry them, so a loaded
-        // document gets generated names while scene ids and components round-trip exactly.
+        // Names and scene ids ride in the scene file since format v3; only document identity
+        // (Guids) is regenerated on load.
         Assert.Equal(
-            document.Entities.Select(id => document.GetSceneId(id)).ToArray(),
-            loaded.Entities.Select(id => loaded.GetSceneId(id)).ToArray());
-        Assert.Equal("Entity 1", loaded.GetName(loaded.Entities[0]));
-        Assert.Equal("Entity 2", loaded.GetName(loaded.Entities[1]));
+            document.Entities.Select(id => (document.GetName(id), document.GetSceneId(id))).ToArray(),
+            loaded.Entities.Select(id => (loaded.GetName(id), loaded.GetSceneId(id))).ToArray());
+        Assert.Equal("Player", loaded.GetName(loaded.Entities[0]));
+        Assert.Equal("Trigger", loaded.GetName(loaded.Entities[1]));
         Assert.Equal(document.Get<DemoPosition>(a), loaded.Get<DemoPosition>(loaded.Entities[0]));
         Assert.Equal(document.Get<DemoSpin>(b), loaded.Get<DemoSpin>(loaded.Entities[1]));
     }
@@ -160,6 +160,226 @@ public sealed class DocumentTests
         Assert.Equal(1f, document.Get<DemoPosition>(id).X);
         var third = PlaySession.Start(document);
         Assert.Equal(1f, third.World.Get<DemoPosition>(FirstEntity(third.World)).X);
+    }
+
+    [Fact]
+    public void SetParent_Moves_The_Subtree_As_The_Last_Child()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var a = document.CreateEntity("A");
+        var b = document.CreateEntity("B");
+        var c = document.CreateEntity("C");
+        var a1 = document.CreateEntity("A1");
+        document.SetParent(a1, a);
+
+        document.SetParent(b, a);
+
+        Assert.Equal([a, a1, b, c], document.Entities);
+        Assert.Equal(a, document.GetParent(b));
+        Assert.Null(document.GetParent(c));
+    }
+
+    [Fact]
+    public void SetParent_Rejects_Self_And_Own_Descendant()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var a = document.CreateEntity("A");
+        var b = document.CreateEntity("B");
+        document.SetParent(b, a);
+
+        Assert.Throws<InvalidOperationException>(() => document.SetParent(a, a));
+        Assert.Throws<InvalidOperationException>(() => document.SetParent(a, b));
+    }
+
+    [Fact]
+    public void MoveBefore_Places_The_Subtree_As_A_Sibling()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var r1 = document.CreateEntity("R1");
+        var r2 = document.CreateEntity("R2");
+        var r2c = document.CreateEntity("R2C");
+        var r3 = document.CreateEntity("R3");
+        document.SetParent(r2c, r2);
+
+        document.MoveBefore(r2, r1);
+
+        Assert.Equal([r2, r2c, r1, r3], document.Entities);
+        Assert.Null(document.GetParent(r2));
+    }
+
+    [Fact]
+    public void MoveBefore_Rejects_Its_Own_Subtree()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var a = document.CreateEntity("A");
+        var b = document.CreateEntity("B");
+        document.SetParent(b, a);
+
+        Assert.Throws<InvalidOperationException>(() => document.MoveBefore(a, b));
+        Assert.Throws<InvalidOperationException>(() => document.MoveBefore(a, a));
+    }
+
+    [Fact]
+    public void Delete_Removes_The_Whole_Subtree()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var a = document.CreateEntity("A");
+        var a1 = document.CreateEntity("A1");
+        document.SetParent(document.CreateEntity("A1X"), a1);
+        document.SetParent(a1, a);
+        var b = document.CreateEntity("B");
+
+        document.DeleteEntity(a);
+
+        Assert.Equal([b], document.Entities);
+    }
+
+    [Fact]
+    public void Delete_Undo_Restores_The_Subtree_At_Its_Place()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var history = new DocumentHistory(document);
+        var a = document.CreateEntity("A");
+        document.Add(a, new DemoPosition { X = 1f, Y = 2f });
+        var a1 = document.CreateEntity("A1");
+        document.SetParent(a1, a);
+        document.Add(a1, new DemoSpin { Speed = 2f, Phase = 4 });
+        var b = document.CreateEntity("B");
+        var before = Serialize(document);
+
+        history.Execute(new DeleteEntityCommand(a));
+        Assert.Equal([b], document.Entities);
+
+        Assert.True(history.Undo());
+        Assert.Equal(3, document.Count);
+        Assert.Equal([a, a1, b], document.Entities);
+        Assert.Equal(a, document.GetParent(a1));
+        Assert.Equal(before, Serialize(document));
+    }
+
+    [Fact]
+    public void Delete_Redo_Works_After_Undo()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var history = new DocumentHistory(document);
+        var a = document.CreateEntity("A");
+        var a1 = document.CreateEntity("A1");
+        document.SetParent(a1, a);
+        document.CreateEntity("B");
+
+        history.Execute(new DeleteEntityCommand(a));
+        Assert.True(history.Undo());
+        Assert.Equal(3, document.Count);
+
+        // Redo re-executes the command; it used to throw on a single-use guard.
+        Assert.True(history.Redo());
+        Assert.Equal(1, document.Count);
+    }
+
+    [Fact]
+    public void Reparent_Undo_And_Redo_Restore_The_Exact_Order()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var history = new DocumentHistory(document);
+        var a = document.CreateEntity("A");
+        var a1 = document.CreateEntity("A1");
+        document.SetParent(a1, a);
+        var b = document.CreateEntity("B");
+        var c = document.CreateEntity("C");
+        var before = Serialize(document);
+
+        history.Execute(new ReparentCommand(c, a));
+        Assert.Equal([a, a1, c, b], document.Entities);
+        var reparented = Serialize(document);
+
+        Assert.True(history.Undo());
+        Assert.Equal([a, a1, b, c], document.Entities);
+        Assert.Equal(before, Serialize(document));
+
+        Assert.True(history.Redo());
+        Assert.Equal(reparented, Serialize(document));
+    }
+
+    [Fact]
+    public void MoveEntity_Undo_Restores_The_Exact_Order()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var history = new DocumentHistory(document);
+        var a = document.CreateEntity("A");
+        var a1 = document.CreateEntity("A1");
+        document.SetParent(a1, a);
+        var b = document.CreateEntity("B");
+        var c = document.CreateEntity("C");
+        var before = Serialize(document);
+
+        history.Execute(new MoveEntityCommand(a, c));
+        Assert.Equal([b, a, a1, c], document.Entities);
+
+        Assert.True(history.Undo());
+        Assert.Equal([a, a1, b, c], document.Entities);
+        Assert.Equal(before, Serialize(document));
+    }
+
+    [Fact]
+    public void Serializer_Round_Trips_The_Tree()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var a = document.CreateEntity("A");
+        var b = document.CreateEntity("B");
+        var c = document.CreateEntity("C");
+        var d = document.CreateEntity("D");
+        document.SetParent(b, a);
+        document.SetParent(c, a);
+        document.SetParent(d, b);
+
+        using var stream = new MemoryStream();
+        DocumentSerializer.Write(document, stream);
+        stream.Position = 0;
+        var loaded = DocumentSerializer.Read(stream);
+
+        var names = loaded.Entities.Select(loaded.GetName).ToArray();
+        Assert.Equal(["A", "B", "D", "C"], names);
+
+        var loadedA = loaded.Entities[0];
+        var loadedB = loaded.Entities[1];
+        var loadedC = loaded.Entities[3];
+        var loadedD = loaded.Entities[2];
+        Assert.Null(loaded.GetParent(loadedA));
+        Assert.Equal(loadedA, loaded.GetParent(loadedB));
+        Assert.Equal(loadedA, loaded.GetParent(loadedC));
+        Assert.Equal(loadedB, loaded.GetParent(loadedD));
+    }
+
+    [Fact]
+    public void Serializer_Loads_Siblings_In_Canonical_Scene_Id_Order()
+    {
+        DemoComponents.Ensure();
+        var document = new SceneDocument();
+        var a = document.CreateEntity("A");
+        var b = document.CreateEntity("B");
+        var c = document.CreateEntity("C");
+        document.SetParent(c, a);
+        document.SetParent(b, a);
+        document.MoveBefore(c, b);
+
+        // The editor moved C before B; the file does not carry sibling order, so loading
+        // canonicalizes children by scene id.
+        using var stream = new MemoryStream();
+        DocumentSerializer.Write(document, stream);
+        stream.Position = 0;
+        var loaded = DocumentSerializer.Read(stream);
+
+        Assert.Equal(["A", "B", "C"], loaded.Entities.Select(loaded.GetName).ToArray());
     }
 
     private static Entity FirstEntity(World world)

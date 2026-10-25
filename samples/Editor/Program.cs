@@ -92,14 +92,21 @@ var renameText = string.Empty;
 var renameCaret = 0;
 // Field drafts, keyed "componentId:fieldIndex": the inspector edits text and applies on Enter.
 var fieldDrafts = new Dictionary<string, string>();
-var selected = 0;
+// Selection is an entity id: order edits (drag, undo) must not silently move it.
+var selectedId = document.Count > 0 ? document.Entities[0] : Guid.Empty;
+// Collapsed subtree roots; session state, not saved anywhere.
+var collapsed = new HashSet<Guid>();
+// Drag-and-drop state: a press over a row arms the drag, six pixels of movement start it.
+Guid? dragId = null;
+var dragStarted = false;
+var dragOrigin = Vector2.Zero;
 string status = scenePath is null ? "demo document" : Path.GetFileName(scenePath);
 
 TextureHandle viewportTarget = default;
 var viewportWidth = 0;
 var viewportHeight = 0;
 
-Console.WriteLine("Editor: hierarchy left, inspector right, viewport center. Rename edits in place; field edits apply on Enter. Esc quits.");
+Console.WriteLine("Editor: hierarchy tree left (drag rows to reparent and reorder, +/- collapses), inspector right, viewport center. Esc quits.");
 
 while (window.IsOpen)
 {
@@ -226,7 +233,7 @@ while (window.IsOpen)
                 new Vector4(0f, 0f, 1f, 1f),
                 device.WhiteTexture,
                 depth: worldCount,
-                color: i == selected ? new Vector4(0.35f, 0.9f, 0.45f, 1f) : new Vector4(0.65f, 0.72f, 0.85f, 1f));
+                color: document.Entities[i] == selectedId ? new Vector4(0.35f, 0.9f, 0.45f, 1f) : new Vector4(0.65f, 0.72f, 0.85f, 1f));
         }
     }
 
@@ -268,28 +275,91 @@ while (window.IsOpen)
         Console.WriteLine($"stop: world discarded after {steps} fixed steps; the document is unchanged");
     }
 
-    // ---- Hierarchy: wheel scroll over the panel, culled rows, rename in place.
+    // ---- Hierarchy: the document as a tree, wheel scroll, collapse, rename in place, drag-and-drop.
+    var textCount = 0;
     var listRect = new UiRect(leftPanel.X + 6, leftPanel.Y + 82, leftPanel.Width - 12, leftPanel.Height - 88);
+    var rows = HierarchyFlat.Flatten(document, collapsed);
     if (listRect.Contains(input.Mouse.Position) && input.Mouse.Wheel != 0f)
     {
-        hierarchyScroll = System.Math.Clamp(hierarchyScroll - (input.Mouse.Wheel * RowHeight), 0f, System.Math.Max(0f, (document.Count * RowHeight) - listRect.Height));
+        hierarchyScroll = System.Math.Clamp(hierarchyScroll - (input.Mouse.Wheel * RowHeight), 0f, System.Math.Max(0f, (rows.Count * RowHeight) - listRect.Height));
+    }
+
+    // Edits through history can remove the selected entity; the rest of the frame dereferences it.
+    EnsureSelection();
+
+    // A press over a row (not its collapse toggle, not the rename field) arms a drag.
+    if (dragId is null && input.Mouse.WasPressed(MouseButton.Left) && listRect.Contains(input.Mouse.Position))
+    {
+        var pressedRow = (int)((input.Mouse.Position.Y - listRect.Y + hierarchyScroll) / RowHeight);
+        if (pressedRow >= 0 && pressedRow < rows.Count
+            && input.Mouse.Position.X >= listRect.X + 14
+            && !(renaming && rows[pressedRow].Id == selectedId))
+        {
+            dragId = rows[pressedRow].Id;
+            dragOrigin = input.Mouse.Position;
+            dragStarted = false;
+        }
+    }
+    else if (dragId is not null)
+    {
+        if (!dragStarted && input.Mouse.IsDown(MouseButton.Left)
+            && Vector2.Distance(input.Mouse.Position, dragOrigin) > 6f)
+        {
+            dragStarted = true;
+        }
+
+        if (input.Mouse.WasReleased(MouseButton.Left))
+        {
+            if (dragStarted)
+            {
+                var drop = HierarchyDrop.Resolve(document, rows, dragId.Value, input.Mouse.Position, listRect, RowHeight, hierarchyScroll);
+                if (drop.Kind == HierarchyDropKind.Reparent)
+                {
+                    history.Execute(new ReparentCommand(dragId.Value, drop.Target));
+                    var parentName = drop.Target is null ? "root" : document.GetName(drop.Target.Value);
+                    Console.WriteLine($"drag: {document.GetName(dragId.Value)} reparented under {parentName}");
+                    status = "drag reparent";
+                }
+                else if (drop.Kind == HierarchyDropKind.InsertBefore)
+                {
+                    history.Execute(new MoveEntityCommand(dragId.Value, drop.Target!.Value));
+                    Console.WriteLine($"drag: {document.GetName(dragId.Value)} moved before {document.GetName(drop.Target.Value)}");
+                    status = "drag reorder";
+                }
+            }
+
+            dragId = null;
+            dragStarted = false;
+        }
     }
 
     var firstRow = System.Math.Max(0, (int)(hierarchyScroll / RowHeight));
-    var lastRow = System.Math.Min(document.Count - 1, (int)((hierarchyScroll + listRect.Height) / RowHeight));
+    var lastRow = System.Math.Min(rows.Count - 1, (int)((hierarchyScroll + listRect.Height) / RowHeight));
     for (var i = firstRow; i <= lastRow; i++)
     {
-        var id = document.Entities[i];
+        var rowId = rows[i].Id;
         var rowY = listRect.Y + (i * RowHeight) - (int)hierarchyScroll;
-        var row = new UiRect(listRect.X, rowY, listRect.Width, RowHeight - 4);
-        if (renaming && i == selected)
+        var indent = rows[i].Depth * 14;
+        var hasChildren = i + 1 < rows.Count && rows[i + 1].Depth > rows[i].Depth;
+        if (hasChildren
+            && ui.Button($"toggle:{rowId}", new UiRect(listRect.X + 2, rowY, 12, RowHeight - 4), ButtonColor()))
+        {
+            if (!collapsed.Remove(rowId))
+            {
+                collapsed.Add(rowId);
+            }
+        }
+
+        var row = new UiRect(listRect.X + indent + 14, rowY, listRect.Width - indent - 14, RowHeight - 4);
+        if (renaming && rowId == selectedId)
         {
             var renameResult = ui.TextField("rename", row, ref renameText, ref renameCaret, input.Text, keys, MeasureText, RenameColor());
+            textCount += WriteLabel(font, textSprites, textCount, renameText, new Vector2(row.X + 8, rowY + 7), TextColor());
             if (renameResult.Submitted)
             {
                 if (renameText.Length > 0)
                 {
-                    history.Execute(new RenameEntityCommand(id, renameText));
+                    history.Execute(new RenameEntityCommand(rowId, renameText));
                     status = "renamed";
                 }
 
@@ -297,27 +367,64 @@ while (window.IsOpen)
                 ui.ReleaseFocus();
             }
         }
-        else if (ui.Button($"entity:{id}", row, i == selected ? SelectedColor() : ButtonColor()))
+        else
         {
-            selected = i;
-            renaming = false;
-            inspectorScroll = 0f;
+            if (ui.Button($"entity:{rowId}", row, rowId == selectedId ? SelectedColor() : ButtonColor()))
+            {
+                selectedId = rowId;
+                renaming = false;
+                inspectorScroll = 0f;
+            }
+
+            textCount += WriteLabel(font, textSprites, textCount, document.GetName(rowId), new Vector2(row.X + 8, rowY + 7), TextColor());
         }
+
+        if (hasChildren)
+        {
+            textCount += WriteLabel(font, textSprites, textCount, collapsed.Contains(rowId) ? "+" : "-", new Vector2(listRect.X + 4, rowY + 7), SubtitleColor());
+        }
+    }
+
+    // Drag feedback: the hovered drop target glows, an insertion shows a bar, the row follows the cursor.
+    if (dragId is not null && dragStarted)
+    {
+        var liveDrop = HierarchyDrop.Resolve(document, rows, dragId.Value, input.Mouse.Position, listRect, RowHeight, hierarchyScroll);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i].Id != liveDrop.Target)
+            {
+                continue;
+            }
+
+            var rowY = listRect.Y + (i * RowHeight) - (int)hierarchyScroll;
+            if (liveDrop.Kind == HierarchyDropKind.Reparent)
+            {
+                ui.Rect(new UiRect(listRect.X + 2, rowY, listRect.Width - 4, RowHeight - 4), DropColor());
+            }
+            else if (liveDrop.Kind == HierarchyDropKind.InsertBefore)
+            {
+                ui.Rect(new UiRect(listRect.X + 2, rowY - 2, listRect.Width - 4, 3), DropColor());
+            }
+
+            break;
+        }
+
+        textCount += WriteLabel(
+            font, textSprites, textCount, document.GetName(dragId.Value), input.Mouse.Position + new Vector2(12, 6), SubtitleColor());
     }
 
     if (document.Count > 0)
     {
-        selected = System.Math.Min(selected, document.Count - 1);
         if (clickedDelete)
         {
-            history.Execute(new DeleteEntityCommand(document.Entities[selected]));
+            history.Execute(new DeleteEntityCommand(selectedId));
             renaming = false;
             status = "deleted";
         }
 
         if (clickedRename && !renaming)
         {
-            renameText = document.GetName(document.Entities[selected]);
+            renameText = document.GetName(selectedId);
             renameCaret = renameText.Length;
             renaming = true;
         }
@@ -325,8 +432,9 @@ while (window.IsOpen)
 
     if (clickedAdd)
     {
-        history.Execute(new AddEntityCommand($"Entity {document.Count + 1}"));
-        selected = document.Count - 1;
+        var add = new AddEntityCommand($"Entity {document.Count + 1}");
+        history.Execute(add);
+        selectedId = add.EntityId;
         renaming = false;
         status = "added";
     }
@@ -341,8 +449,10 @@ while (window.IsOpen)
         status = "redo";
     }
 
+    // Deleting or undoing can remove the selected entity before the inspector reads it.
+    EnsureSelection();
+
     // ---- Inspector: components of the selected entity; float and int fields edit through text.
-    var textCount = 0;
     if (rightPanel.Contains(input.Mouse.Position) && input.Mouse.Wheel != 0f)
     {
         inspectorScroll = System.Math.Clamp(inspectorScroll - (input.Mouse.Wheel * FieldHeight), 0f, System.Math.Max(0f, inspectorExtent - rightPanel.Height));
@@ -351,7 +461,7 @@ while (window.IsOpen)
     var inspectorTop = rightPanel.Y + 10 - (int)inspectorScroll;
     if (document.Count > 0)
     {
-        var entityId = document.Entities[selected];
+        var entityId = selectedId;
         textCount += WriteLabel(font, textSprites, textCount, document.GetName(entityId), new Vector2(rightPanel.X + 12, inspectorTop), TitleColor());
         inspectorTop += 26;
 
@@ -450,7 +560,7 @@ while (window.IsOpen)
 
         if (best >= 0)
         {
-            selected = best;
+            selectedId = document.Entities[best];
             status = $"picked {document.GetName(document.Entities[best])}";
         }
     }
@@ -490,7 +600,8 @@ while (window.IsOpen)
 Console.WriteLine($"Frames: {framesRendered}  entities: {document.Count}  undo depth: {history.Depth}  {status}");
 return 0;
 
-// Scripted smoke: exercises rename, inspector edit, play, stop and click-selection without a human.
+// Scripted smoke: exercises rename, inspector edit, reparent, reorder, a real mouse drag, play,
+// stop and click-selection without a human.
 void RunSmokeStep()
 {
     if (framesRendered == 10)
@@ -498,6 +609,15 @@ void RunSmokeStep()
         var id = document.Entities[0];
         history.Execute(new RenameEntityCommand(id, "Player*"));
         status = "smoke rename";
+    }
+
+    if (framesRendered == 15 && document.Count >= 2)
+    {
+        var child = document.Entities[1];
+        var parent = document.Entities[0];
+        history.Execute(new ReparentCommand(child, parent));
+        Console.WriteLine($"smoke reparent: {document.GetName(child)} is now a child of {document.GetName(parent)}");
+        status = "smoke reparent";
     }
 
     if (framesRendered == 20)
@@ -517,6 +637,15 @@ void RunSmokeStep()
         }
     }
 
+    if (framesRendered == 25 && document.Count >= 3)
+    {
+        var moved = document.Entities[2];
+        var before = document.Entities[0];
+        history.Execute(new MoveEntityCommand(moved, before));
+        Console.WriteLine($"smoke reorder: {document.GetName(moved)} moved before {document.GetName(before)}");
+        status = "smoke reorder";
+    }
+
     if (framesRendered == 30 && play is null)
     {
         play = PlaySession.Start(document);
@@ -533,12 +662,80 @@ void RunSmokeStep()
         status = $"smoke pick at {world.X:F0},{world.Y:F0}";
     }
 
+    if (framesRendered == 50)
+    {
+        // Persistence proof: a save/load round trip keeps names and the parent link. Loaded
+        // entities get fresh Guids, so the proof compares by name.
+        using var saved = new MemoryStream();
+        DocumentSerializer.Write(document, saved);
+        saved.Position = 0;
+        var reloaded = DocumentSerializer.Read(saved);
+        var childPair = reloaded.Entities
+            .Select(id => (Name: reloaded.GetName(id), Parent: reloaded.GetParent(id)))
+            .FirstOrDefault(pair => pair.Parent is not null);
+        if (childPair.Parent is not null)
+        {
+            Console.WriteLine($"smoke reload: '{childPair.Name}' kept its parent '{reloaded.GetName(childPair.Parent.Value)}'");
+            status = "smoke reload kept the tree";
+        }
+        else
+        {
+            Console.WriteLine("smoke reload: no parent link survived");
+            status = "smoke reload lost the tree";
+        }
+    }
+
+    // A real drag through the window's input source: press row 0, move past the threshold,
+    // release over row 1 — the same path a mouse takes. The hierarchy list sits at the fixed
+    // left-panel layout (12, 12, 240, …).
+    if (framesRendered is 60 or 61 or 62 && document.Count >= 2)
+    {
+        var listX = 12 + 6 + 114;
+        var listY = 12 + 82 + (RowHeight / 2);
+        var press = new Vector2(listX, listY);
+        var move = new Vector2(listX, listY + 16);
+        var release = new Vector2(listX, listY + RowHeight);
+        var point = framesRendered switch
+        {
+            60 => press,
+            61 => move,
+            _ => release,
+        };
+        window.Input.ProcessMessage(0x0200, 0, MakeLParam(point));
+        if (framesRendered == 60)
+        {
+            window.Input.ProcessMessage(0x0201, 0, MakeLParam(press));
+        }
+
+        if (framesRendered == 62)
+        {
+            window.Input.ProcessMessage(0x0202, 0, MakeLParam(release));
+        }
+    }
+
+    if (framesRendered == 70)
+    {
+        // The drag either moved something (drag reparent/reorder status) or the document is a
+        // degenerate one-row tree; both are printed for the smoke log.
+        Console.WriteLine($"smoke drag done: {status}, order [{string.Join(", ", document.Entities.Select(document.GetName))}]");
+    }
+
     if (framesRendered == 90 && play is not null)
     {
         play!.Stop();
         play = null;
         playLoop = null;
         status = "stopped";
+    }
+}
+
+static nint MakeLParam(Vector2 point) => (nint)(((int)point.Y << 16) | ((int)point.X & 0xFFFF));
+
+void EnsureSelection()
+{
+    if (document.Count == 0 || !document.Exists(selectedId))
+    {
+        selectedId = document.Count > 0 ? document.Entities[0] : Guid.Empty;
     }
 }
 
@@ -588,6 +785,8 @@ static Vector4 PlayColor() => new(0.25f, 0.55f, 0.30f, 1f);
 static Vector4 StopColor() => new(0.75f, 0.30f, 0.25f, 1f);
 
 static Vector4 RenameColor() => new(0.30f, 0.34f, 0.45f, 1f);
+
+static Vector4 DropColor() => new(0.95f, 0.75f, 0.30f, 1f);
 
 static Vector4 FieldColor() => new(0.20f, 0.22f, 0.30f, 1f);
 

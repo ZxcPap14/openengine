@@ -4,8 +4,8 @@ using OpenEngine.Core.ECS;
 namespace OpenEngine.Editor.Document;
 
 /// <summary>
-/// The editor's retained scene model: named entities with components as plain bytes, plus a
-/// stable scene id per entity so saves keep their identity across edit sessions.
+/// The editor's retained scene model: named entities with components as plain bytes, a parent per
+/// entity, and a stable scene id per entity so saves keep their identity across edit sessions.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -13,6 +13,11 @@ namespace OpenEngine.Editor.Document;
 /// editor owns, edited only through <see cref="IDocumentCommand"/>s so undo and redo stay exact.
 /// Components are stored as bytes — the same layout the scene format carries — so serialization
 /// is a straight copy and components this build does not know survive round trips untouched.
+/// </para>
+/// <para>
+/// The entity order (<see cref="Entities"/>) is the tree's depth-first order: an entity's
+/// descendants occupy a contiguous block right behind it, so the hierarchy panel is a single walk
+/// and a subtree move is one block splice. Every mutation keeps that invariant.
 /// </para>
 /// <para>
 /// Typed accessors require the component to be registered in <see cref="ComponentRegistry"/>,
@@ -82,15 +87,17 @@ public sealed class SceneDocument
         }
     }
 
-    /// <summary>Removes the entity and all of its components.</summary>
+    /// <summary>Removes the entity together with all of its descendants.</summary>
+    /// <remarks>Deleting a parent deletes its subtree, like every tree editor: children never silently jump to the root.</remarks>
     public void DeleteEntity(Guid id)
     {
-        if (!_entities.Remove(id))
+        var (start, length) = SubtreeRange(id);
+        for (var i = start; i < start + length; i++)
         {
-            throw new ArgumentException($"Entity {id} does not exist.", nameof(id));
+            _entities.Remove(_order[i]);
         }
 
-        _order.Remove(id);
+        _order.RemoveRange(start, length);
     }
 
     /// <summary>True when the entity exists.</summary>
@@ -104,6 +111,82 @@ public sealed class SceneDocument
 
     /// <summary>Sets the entity's name.</summary>
     public void Rename(Guid id, string name) => Entity(id).Name = name;
+
+    /// <summary>The entity's parent, or null when it is a root.</summary>
+    public Guid? GetParent(Guid id) => Entity(id).Parent;
+
+    /// <summary>The entity and all of its descendants, in document order.</summary>
+    public IReadOnlyList<Guid> Subtree(Guid id)
+    {
+        var (start, length) = SubtreeRange(id);
+        return _order.GetRange(start, length);
+    }
+
+    /// <summary>True when <paramref name="ancestor"/> is the entity's parent or any further ancestor.</summary>
+    public bool IsDescendantOf(Guid id, Guid ancestor)
+    {
+        Entity(ancestor);
+        for (var parent = Entity(id).Parent; parent is not null; parent = Entity(parent.Value).Parent)
+        {
+            if (parent.Value == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Makes the entity the last child of <paramref name="parent"/> — or the last root when the
+    /// parent is null — moving its whole subtree.
+    /// </summary>
+    public void SetParent(Guid id, Guid? parent)
+    {
+        Entity(id);
+        if (parent is not null)
+        {
+            Entity(parent.Value);
+            if (parent.Value == id)
+            {
+                throw new InvalidOperationException($"Entity {id} cannot be its own parent.");
+            }
+
+            if (IsDescendantOf(parent.Value, id))
+            {
+                throw new InvalidOperationException($"Entity {id} cannot become a child of its own descendant.");
+            }
+        }
+
+        var block = ExtractSubtree(id, out _);
+        var insertAt = parent is null ? _order.Count : EndOfSubtree(parent.Value);
+        _order.InsertRange(insertAt, block);
+        Entity(id).Parent = parent;
+    }
+
+    /// <summary>
+    /// Moves the entity's subtree to become the sibling right before <paramref name="beforeSibling"/>,
+    /// under that entity's parent.
+    /// </summary>
+    public void MoveBefore(Guid id, Guid beforeSibling)
+    {
+        Entity(id);
+        Entity(beforeSibling);
+        if (beforeSibling == id)
+        {
+            throw new InvalidOperationException("An entity cannot move before itself.");
+        }
+
+        if (IsDescendantOf(beforeSibling, id))
+        {
+            throw new InvalidOperationException($"Entity {beforeSibling} is inside the moved subtree.");
+        }
+
+        var newParent = Entity(beforeSibling).Parent;
+        var block = ExtractSubtree(id, out _);
+        _order.InsertRange(_order.IndexOf(beforeSibling), block);
+        Entity(id).Parent = newParent;
+    }
 
     /// <summary>Number of components on the entity, including unknown ones.</summary>
     public int ComponentCount(Guid id) => Entity(id).Components.Count;
@@ -180,6 +263,77 @@ public sealed class SceneDocument
     /// <summary>Component ids present on the entity, in registration order.</summary>
     public IEnumerable<int> ComponentIds(Guid id) => Entity(id).Components.Keys;
 
+    /// <summary>Index and length of the entity's contiguous block in <see cref="Entities"/>.</summary>
+    internal (int Start, int Length) SubtreeRange(Guid id)
+    {
+        var start = _order.IndexOf(id);
+        if (start < 0)
+        {
+            throw new ArgumentException($"Entity {id} does not exist.", nameof(id));
+        }
+
+        var depth = Depth(id);
+        var end = start + 1;
+        while (end < _order.Count && Depth(_order[end]) > depth)
+        {
+            end++;
+        }
+
+        return (start, end - start);
+    }
+
+    /// <summary>
+    /// Restores a subtree block: places it at the exact index it occupied before an edit and sets
+    /// its parent. Undo uses this to invert a move exactly; every public mutation keeps the
+    /// document in depth-first order, so the caller only ever replays a previously valid placement.
+    /// </summary>
+    internal void InsertSubtreeAt(Guid id, Guid? parent, int index)
+    {
+        Entity(id);
+        if (parent is not null)
+        {
+            Entity(parent.Value);
+        }
+
+        var block = ExtractSubtree(id, out _);
+        if (index < 0 || index > _order.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), index, "The insert index is outside the document.");
+        }
+
+        _order.InsertRange(index, block);
+        Entity(id).Parent = parent;
+    }
+
+    /// <summary>Sets the parent link without moving anything; the delete undo rebuilds a block in place first.</summary>
+    internal void SetParentValue(Guid id, Guid? parent) => Entity(id).Parent = parent;
+
+    private List<Guid> ExtractSubtree(Guid id, out int start)
+    {
+        var (blockStart, length) = SubtreeRange(id);
+        start = blockStart;
+        var block = _order.GetRange(blockStart, length);
+        _order.RemoveRange(blockStart, length);
+        return block;
+    }
+
+    private int EndOfSubtree(Guid id)
+    {
+        var (start, length) = SubtreeRange(id);
+        return start + length;
+    }
+
+    private int Depth(Guid id)
+    {
+        var depth = 0;
+        for (var parent = Entity(id).Parent; parent is not null; parent = Entity(parent.Value).Parent)
+        {
+            depth++;
+        }
+
+        return depth;
+    }
+
     private DocumentEntity Entity(Guid id) =>
         _entities.TryGetValue(id, out var entity)
             ? entity
@@ -206,7 +360,7 @@ public sealed class SceneDocument
     }
 }
 
-/// <summary>One entity of the document: name, stable scene id and component bytes.</summary>
+/// <summary>One entity of the document: name, stable scene id, optional parent and component bytes.</summary>
 public sealed class DocumentEntity(Guid id, int sceneId, string name)
 {
     /// <summary>Document identity of the entity; survives renames but not deletion.</summary>
@@ -217,6 +371,9 @@ public sealed class DocumentEntity(Guid id, int sceneId, string name)
 
     /// <summary>Display name shown in the hierarchy.</summary>
     public string Name { get; set; } = name;
+
+    /// <summary>Parent entity, or null for a root; the hierarchy panel renders the document as a tree of these.</summary>
+    public Guid? Parent { get; set; }
 
     /// <summary>Component bytes by component id; unregistered ids are kept as-is.</summary>
     public Dictionary<int, byte[]> Components { get; } = [];

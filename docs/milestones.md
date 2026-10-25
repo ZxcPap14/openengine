@@ -12,7 +12,7 @@
 | M0 · Каркас | ✅ готово | — |
 | M1 · Первый спрайт | ✅ готово | — |
 | M2 · Мини-игра | ✅ готово (закрыт 2026-10-25) | — |
-| M3 · Редактор | 🔶 в работе | следующий слайс: drag-and-drop/parent-child |
+| M3 · Редактор | 🔶 в работе | осталось: `IEditorExtension`, профайлер, сборка одной командой, импортёры звука/шрифтов, атласы |
 | M4 · Альфа | ⬜ не начато | — |
 
 ---
@@ -65,9 +65,9 @@
 
 | Пункт | Статус |
 |---|---|
-| Документная модель, undo/redo, снапшот-плей | 🔶 ядро готово | `Engine.Editor`: `SceneDocument` + 6 команд + `DocumentHistory` + `DocumentSerializer` (без нового формата) + `PlaySession`; 6 тестов; дымовой прогон `samples/Editor --frames` (демо и сейв платформера) |
+| Документная модель, undo/redo, снапшот-плей | ✅ (закрыт слайсом parent-child) | `Engine.Editor`: `SceneDocument` + 8 команд + `DocumentHistory` + `DocumentSerializer` + `PlaySession`; undo/redo байт-в-байт, включая каскадное удаление и переносы поддеревьев |
 | Иерархия, инспектор, вьюпорт | ✅ | второй слайс M3: `TextField`, render target в контракте (хеш `ecf1fc7d24e16b64`), иерархия со скроллом и rename-in-place, `ComponentFields`-инспектор через `SetComponentBytesCommand`, вьюпорт с клик-выбором через `ViewportMath`; дымовой прогон на демо и на сейве платформера |
-| Drag-and-drop | ⬜ | придёт вместе с parent-child иерархией документа |
+| Drag-and-drop | ✅ | четвёртый слайс M3: parent-child в документе (`Parent`, DFS-порядок, `SetParent`/`MoveBefore`, каскадное удаление), формат сцен v3 несёт имена и родителей (закрыта граница «имена — только метаданные»), дерево с коллапсом, драг строк на сырой мыши (`HierarchyFlat`/`HierarchyDrop` — чистые, с тестами), дым инъектирует настоящий драг через `Win32InputSource.ProcessMessage` и доказывает персистентность дерева save/load; границы: порядок сиблингов после загрузки каноничен, наследования трансформов нет |
 | `IEditorExtension`: кастомные инспекторы и панели | ⬜ |
 | Ассет-пайплайн с базой GUID и кэшем | 🔶 ядро готово | `.meta` (JSON, гуид), `AssetDatabase.Scan`, FNV-хеши, `TextureBmpImporter` (BMP 24/32), кэш `Library/imports` по хешу, `AssetLibrary.LoadTexture`, `StringTableFile`; осталось: импортёры звука/шрифтов, атласы, `Content/` |
 | Профайлер: кадр, системы, модули, аллокации, p99 | ⬜ |
