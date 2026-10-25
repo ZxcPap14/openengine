@@ -188,6 +188,11 @@ while (window.IsOpen)
 }
 
 Console.WriteLine($"Frames: {framesRendered}  sprites/frame: {device.LastSpriteCount}  fixed steps: {loop.Tick}  dropped: {loop.DroppedSteps}");
+var profile = setup.Profiler.Report();
+Console.WriteLine(
+    $"profiler: frame p50 {profile.FrameP50Ms:F2} ms, p99 {profile.FrameP99Ms:F2} ms (budget 20), " +
+    $"alloc p99 {profile.FrameAllocP99Bytes:F0} B, " +
+    $"modules: {string.Join(", ", profile.Modules.Select(module => $"{module.Module} {module.Ms:F2} ms"))}");
 return 0;
 
 static Matrix4x4 ScreenProjection(int width, int height) => new Camera2D

@@ -3,11 +3,13 @@ using OpenEngine.Contracts.Graphics;
 using OpenEngine.Contracts.Input;
 using OpenEngine.Contracts.Physics;
 using OpenEngine.Core.Assets;
+using OpenEngine.Core.Diagnostics;
 using OpenEngine.Core.ECS;
 using OpenEngine.Core.Input;
 using OpenEngine.Core.Particles;
 using OpenEngine.Core.Rendering;
 using OpenEngine.Core.Scenes;
+using OpenEngine.Core.Systems;
 using OpenEngine.Physics.Minimal;
 using OpenEngine.Runtime.Looping;
 
@@ -31,6 +33,7 @@ internal sealed class GameSetup
     public World World { get; }
     public PhysicsWorld Physics { get; }
     public GameLoop Loop { get; }
+    public FrameProfiler Profiler { get; }
     public ParticleSystem Particles { get; }
     public SceneStore Store { get; }
     public string SavePath { get; }
@@ -45,6 +48,7 @@ internal sealed class GameSetup
         World world,
         PhysicsWorld physics,
         GameLoop loop,
+        FrameProfiler profiler,
         ParticleSystem particles,
         SceneStore store,
         string savePath,
@@ -58,6 +62,7 @@ internal sealed class GameSetup
         World = world;
         Physics = physics;
         Loop = loop;
+        Profiler = profiler;
         Particles = particles;
         Store = store;
         SavePath = savePath;
@@ -80,7 +85,10 @@ internal sealed class GameSetup
         ComponentRegistry.Register<Mover>(3);
 
         var world = new World();
-        var loop = new GameLoop(world, 1d / 60d);
+        // The profiler measures the simulation frame: phases, systems, module budget, allocations.
+        var profiler = new FrameProfiler { Enabled = true };
+        profiler.SetModuleBudget("platformer", 4.0);
+        var loop = new GameLoop(world, 1d / 60d, profiler: profiler);
         var physics = new PhysicsWorld();
         TileBodies.Build(map, physics, Layers.Solid);
 
@@ -227,14 +235,28 @@ internal sealed class GameSetup
         var events = new GameEventChannels();
         var feedback = new FeedbackSystem(events, sfx);
         var sprites = new SpriteInstance[4096];
-        loop.Logic.Add(new PlayerControllerSystem(physics, actions, buffer, Layers.Solid | Layers.Platform, particles, events));
-        loop.Logic.Add(new GameplaySystem(physics, game, player, sensors, (map.Height + 2) * TileSize, particles, events), ["player.controller"]);
-        loop.Physics.Add(new PhysicsStepSystem(physics));
+        // Scoped() attributes every system to the "platformer" module; a real module's system
+        // would implement IModuleScoped itself.
+        loop.Logic.Add(Scoped(new PlayerControllerSystem(physics, actions, buffer, Layers.Solid | Layers.Platform, particles, events)));
+        loop.Logic.Add(Scoped(new GameplaySystem(physics, game, player, sensors, (map.Height + 2) * TileSize, particles, events)), ["player.controller"]);
+        loop.Physics.Add(Scoped(new PhysicsStepSystem(physics)));
         var emit = new SpriteEmitSystem(physics, map, sprites, particles);
-        loop.Update.Add(emit);
-        loop.Update.Add(feedback, ["sprites.emit"]);
+        loop.Update.Add(Scoped(emit));
+        loop.Update.Add(Scoped(feedback), ["sprites.emit"]);
 
-        return new GameSetup(world, physics, loop, particles, store, savePath, sprites, emit, feedback, game, player, playerHandle);
+        return new GameSetup(world, physics, loop, profiler, particles, store, savePath, sprites, emit, feedback, game, player, playerHandle);
+    }
+
+    /// <summary>Attributes a system to the game's module so the profiler sums it onto one line.</summary>
+    private static GameSetup.ScopedSystem Scoped(ISystem system) => new(system, "platformer");
+
+    private sealed class ScopedSystem(ISystem inner, string moduleId) : ISystem, IModuleScoped
+    {
+        public string Name => inner.Name;
+
+        public string ModuleId { get; } = moduleId;
+
+        public void Update(in FrameContext context) => inner.Update(context);
     }
 
     /// <summary>The level: ground with two pits to cross, floating platforms, side walls. Tile ids

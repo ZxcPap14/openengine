@@ -11,6 +11,10 @@
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- The vulnerability audit needs api.nuget.org, unreachable on the offline machine; its
+         cache expires daily and then NU1900 fails the CI build as an error, so the audit is off
+         and supply-chain checks happen where packages are actually fetched. -->
+    <NuGetAudit>false</NuGetAudit>
     <UseArtifactsOutput>true</UseArtifactsOutput>
     <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>

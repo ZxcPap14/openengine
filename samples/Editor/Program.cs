@@ -5,6 +5,7 @@ using OpenEngine.Contracts.Editor;
 using OpenEngine.Contracts.Graphics;
 using OpenEngine.Contracts.Input;
 using OpenEngine.Core.Assets;
+using OpenEngine.Core.Diagnostics;
 using OpenEngine.Core.ECS;
 using OpenEngine.Editor;
 using OpenEngine.Editor.Document;
@@ -38,8 +39,13 @@ GameLoop? playLoop = null;
 
 // Extensions plug in at the composition root; the demo assembly references only the contracts
 // (ADR-06). Its panels dock at the bottom of the center column and shrink the viewport.
+// The profiler panel lives in this file: it dogfoods IEditorExtension over engine diagnostics.
 var extensions = new EditorRegistry();
+var frameProfiler = new FrameProfiler { Enabled = true };
+var playProfiler = new FrameProfiler { Enabled = true };
+FrameProfilerReport? ProfileSource() => play is not null ? playProfiler.Report() : frameProfiler.Report();
 extensions.Register(new DemoEditorExtension());
+extensions.Register(new ProfilerPanelExtension(ProfileSource));
 var panelDockHeight = extensions.Panels.Count > 0 ? (extensions.Panels.Count * 110) + 12 : 0;
 Console.WriteLine($"extensions: {extensions.ExtensionCount} loaded, panels: {extensions.Panels.Count}");
 
@@ -128,6 +134,7 @@ while (window.IsOpen)
     }
 
     window.Input.Update();
+    frameProfiler.FrameBegin();
     var input = window.Input;
     var now = clock.Elapsed;
     var frameDelta = (now - lastFrame).TotalSeconds;
@@ -271,7 +278,7 @@ while (window.IsOpen)
         if (ui.Button("play", new UiRect(leftPanel.X + 158, leftPanel.Y + 44, 68, 28), PlayColor()))
         {
             play = PlaySession.Start(document);
-            playLoop = new GameLoop(play.World);
+            playLoop = new GameLoop(play.World, profiler: playProfiler);
             status = "PLAYING";
             Console.WriteLine($"play: {play.World.Count} entities loaded from the document snapshot");
         }
@@ -693,6 +700,8 @@ while (window.IsOpen)
     device.DrawSprites(textSprites.AsSpan(0, textCount), ScreenProjection(window.Width, window.Height), SpriteDrawMode.SignedDistanceField);
     device.EndFrame();
 
+    frameProfiler.FrameEnd();
+
     framesRendered++;
     if (frameLimit > 0)
     {
@@ -767,7 +776,7 @@ void RunSmokeStep()
     if (framesRendered == 30 && play is null)
     {
         play = PlaySession.Start(document);
-        playLoop = new GameLoop(play.World);
+        playLoop = new GameLoop(play.World, profiler: playProfiler);
         status = "PLAYING";
     }
 
@@ -941,6 +950,47 @@ static Vector4 SubtitleColor() => new(0.55f, 0.75f, 0.95f, 1f);
 static Vector4 TextColor() => new(0.88f, 0.90f, 0.95f, 1f);
 
 /// <summary>Demo components for the editor sample; ids pinned away from engine ones.</summary>
+/// <summary>
+/// Editor-panel view of the frame profiler, drawn through IEditorExtension: during play it
+/// reads the play session's profiler, otherwise the editor's own outer frame.
+/// </summary>
+internal sealed class ProfilerPanelExtension(Func<FrameProfilerReport?> source) : IEditorExtension
+{
+    public string Id => "profiler";
+
+    public IReadOnlyList<IComponentInspector> Inspectors { get; } = [];
+
+    public IReadOnlyList<IEditorPanel> Panels { get; } = [new Panel(source)];
+
+    private sealed class Panel(Func<FrameProfilerReport?> source) : IEditorPanel
+    {
+        public string Id => "profiler";
+
+        public int Priority => 200;
+
+        public EditorPanelContent Draw(EditorPanelInput input)
+        {
+            var report = source();
+            if (report is null)
+            {
+                return new EditorPanelContent(["no frames profiled yet"], []);
+            }
+
+            var lines = new List<string>
+            {
+                $"frame p50 {report.FrameP50Ms:F2} ms, p99 {report.FrameP99Ms:F2} ms (budget 20)",
+                $"alloc p99 {report.FrameAllocP99Bytes:F0} B, dropped steps {report.DroppedSteps}",
+            };
+            foreach (var system in report.Systems.Take(2))
+            {
+                lines.Add($"{system.Name}: {system.Ms:F3} ms");
+            }
+
+            return new EditorPanelContent(lines, []);
+        }
+    }
+}
+
 internal struct DemoPosition
 {
     public float X;

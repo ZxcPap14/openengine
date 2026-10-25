@@ -1,3 +1,4 @@
+using OpenEngine.Core.Diagnostics;
 using OpenEngine.Core.ECS;
 using OpenEngine.Core.Systems;
 using OpenEngine.Runtime.Looping;
@@ -147,6 +148,87 @@ public sealed class GameLoopTests
         Assert.Equal(1f / 30f, recorder.LastDelta, precision: 6);
     }
 
+    [Fact]
+    public void ProfilerCollectsPhasesSystemsAndDroppedSteps()
+    {
+        var profiler = new FrameProfiler { Enabled = true };
+        var loop = new GameLoop(new World(), 1d / 60d, profiler: profiler);
+        loop.Logic.Add(new Counter());
+        loop.Update.Add(new ScopedCounter());
+
+        loop.RunFrame(1.0);
+
+        var report = profiler.Report();
+        // Empty schedulers are skipped, so input/physics/late stay at zero while logic and
+        // update carry the systems; 1.0 s at a 1/60 step with a cap of 8 drops 52 steps.
+        Assert.Equal(0, report.Phases.Single(sample => sample.Phase == "input").Ms);
+        Assert.True(report.Phases.Single(sample => sample.Phase == "logic").Ms >= 0);
+        Assert.True(report.Phases.Single(sample => sample.Phase == "update").Ms >= 0);
+        Assert.Equal(0, report.Phases.Single(sample => sample.Phase == "late").Ms);
+        Assert.Equal("counter", Assert.Single(report.Systems, sample => sample.Name == "counter").Name);
+        Assert.Equal("counter.module", Assert.Single(report.Systems, sample => sample.Name == "scoped-counter").Module);
+        Assert.Equal(52, report.DroppedSteps);
+        var module = Assert.Single(report.Modules);
+        Assert.Equal("counter.module", module.Module);
+    }
+
+    [Fact]
+    public void ProfilerMeasuresTheWholeFrame()
+    {
+        var profiler = new FrameProfiler { Enabled = true };
+        var loop = new GameLoop(new World(), 1d / 60d, profiler: profiler);
+        loop.Update.Add(new Counter());
+
+        for (var frame = 0; frame < 30; frame++)
+        {
+            loop.RunFrame(1d / 60d);
+        }
+
+        var report = profiler.Report();
+        Assert.True(report.FrameP50Ms > 0, "Frame percentiles must reflect real frame times.");
+        Assert.True(report.FrameP99Ms >= report.FrameP50Ms);
+        Assert.True(report.LastFrameMs >= 0);
+        Assert.True(profiler.SystemCount > 0);
+    }
+
+    [Fact]
+    public void SteadyProfilingAllocatesNothingAfterWarmup()
+    {
+        var profiler = new FrameProfiler { Enabled = true };
+        var loop = new GameLoop(new World(), 1d / 60d, profiler: profiler);
+        loop.Logic.Add(new Counter());
+        loop.Update.Add(new ScopedCounter());
+        for (var frame = 0; frame < 10; frame++)
+        {
+            loop.RunFrame(1d / 60d);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 0; frame < 500; frame++)
+        {
+            loop.RunFrame(1d / 60d);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 1024, $"Profiled loop allocated {allocated} bytes in steady state.");
+    }
+
+    [Fact]
+    public void LoopWithoutProfilerRunsThePlainPath()
+    {
+        var loop = new GameLoop(new World(), 1d / 60d);
+        loop.Logic.Add(new Counter());
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 0; frame < 500; frame++)
+        {
+            loop.RunFrame(1d / 60d);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 1024, $"Unprofiled loop allocated {allocated} bytes.");
+        Assert.Null(loop.Profiler);
+    }
+
     private sealed class Counter : ISystem
     {
         public int Count { get; private set; }
@@ -204,5 +286,17 @@ public sealed class GameLoopTests
         public string Name => "delta-recorder";
 
         public void Update(in FrameContext context) => LastDelta = context.Delta;
+    }
+
+    /// <summary>A system a module would own: ISystem plus the module attribution.</summary>
+    private sealed class ScopedCounter : ISystem, IModuleScoped
+    {
+        public int Count { get; private set; }
+
+        public string Name => "scoped-counter";
+
+        public string ModuleId => "counter.module";
+
+        public void Update(in FrameContext context) => Count++;
     }
 }
