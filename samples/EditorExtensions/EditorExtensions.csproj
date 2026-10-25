@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>EditorExtensions</RootNamespace>
+    <AssemblyName>EditorExtensions</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Deliberately the only reference: ADR-06 says modules see contracts and math, and the
+         extension of a module must not drag the editor along. -->
+    <ProjectReference Include="..\..\src\Engine.Contracts\Engine.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

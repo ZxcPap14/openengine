@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
+using EditorExtensions;
+using OpenEngine.Contracts.Editor;
 using OpenEngine.Contracts.Graphics;
 using OpenEngine.Contracts.Input;
 using OpenEngine.Core.Assets;
@@ -33,6 +35,13 @@ var document = scenePath is not null ? LoadDocument(scenePath) : BuildDemoDocume
 var history = new DocumentHistory(document);
 PlaySession? play = null;
 GameLoop? playLoop = null;
+
+// Extensions plug in at the composition root; the demo assembly references only the contracts
+// (ADR-06). Its panels dock at the bottom of the center column and shrink the viewport.
+var extensions = new EditorRegistry();
+extensions.Register(new DemoEditorExtension());
+var panelDockHeight = extensions.Panels.Count > 0 ? (extensions.Panels.Count * 110) + 12 : 0;
+Console.WriteLine($"extensions: {extensions.ExtensionCount} loaded, panels: {extensions.Panels.Count}");
 
 using var window = new Win32Window("Open Engine — Editor", 1280, 720);
 using var device = new D3D11GraphicsDevice(window.Handle, window.Width, window.Height);
@@ -92,6 +101,8 @@ var renameText = string.Empty;
 var renameCaret = 0;
 // Field drafts, keyed "componentId:fieldIndex": the inspector edits text and applies on Enter.
 var fieldDrafts = new Dictionary<string, string>();
+// Button clicks of extension panels, held for exactly one frame: Draw sees them on the next call.
+var panelClicks = new Dictionary<string, string>();
 // Selection is an entity id: order edits (drag, undo) must not silently move it.
 var selectedId = document.Count > 0 ? document.Entities[0] : Guid.Empty;
 // Collapsed subtree roots; session state, not saved anywhere.
@@ -149,7 +160,7 @@ while (window.IsOpen)
 
     var leftPanel = new UiRect(12, 12, 240, window.Height - 24);
     var rightPanel = new UiRect(window.Width - 272, 12, 260, window.Height - 24);
-    var viewport = new UiRect(leftPanel.X + leftPanel.Width + 12, 12, rightPanel.X - leftPanel.Width - 36, window.Height - 24);
+    var viewport = new UiRect(leftPanel.X + leftPanel.Width + 12, 12, rightPanel.X - leftPanel.Width - 36, window.Height - 24 - panelDockHeight);
 
     if (viewport.Width != viewportWidth || viewport.Height != viewportHeight)
     {
@@ -478,6 +489,65 @@ while (window.IsOpen)
                 continue;
             }
 
+            // A registered extension inspector replaces the generic reflection walk; it works on
+            // raw bytes, so it also covers ids this build does not know.
+            var custom = extensions.InspectorFor(componentId);
+            if (custom is not null)
+            {
+                var customFields = custom.Describe(bytes!);
+                for (var f = 0; f < customFields.Count; f++)
+                {
+                    var field = customFields[f];
+                    if (field.ReadOnly)
+                    {
+                        textCount += WriteLabel(font, textSprites, textCount, $"{field.Name}  {field.Value}", new Vector2(rightPanel.X + 20, inspectorTop + 5), TextColor());
+                        inspectorTop += FieldHeight;
+                        continue;
+                    }
+
+                    var draftKey = $"{componentId}:{f}";
+                    if (ui.FocusedId != $"field:{componentId}:{f}")
+                    {
+                        fieldDrafts[draftKey] = field.Value;
+                    }
+
+                    var draft = fieldDrafts.TryGetValue(draftKey, out var stored) ? stored : fieldDrafts[draftKey] = field.Value;
+                    var draftCaret = draft.Length;
+                    var editing = ui.TextField(
+                        $"field:{componentId}:{f}",
+                        new UiRect(rightPanel.X + 20, inspectorTop, rightPanel.Width - 40, FieldHeight),
+                        ref draft,
+                        ref draftCaret,
+                        input.Text,
+                        keys,
+                        MeasureText,
+                        FieldColor());
+                    if (editing.Changed || ui.FocusedId == $"field:{componentId}:{f}")
+                    {
+                        fieldDrafts[draftKey] = draft;
+                    }
+
+                    textCount += WriteLabel(font, textSprites, textCount, $"{field.Name}  {draft}", new Vector2(rightPanel.X + 22, inspectorTop + 5), TextColor());
+                    inspectorTop += FieldHeight + 2;
+                    if (editing.Submitted)
+                    {
+                        var edited = custom.Apply(bytes!, f, draft);
+                        if (edited is not null)
+                        {
+                            history.Execute(new SetComponentBytesCommand(entityId, componentId, edited));
+                            status = $"{field.Name} = {draft}";
+                        }
+                        else
+                        {
+                            status = $"{field.Name}: '{draft}' did not parse";
+                        }
+                    }
+                }
+
+                inspectorTop += 10;
+                continue;
+            }
+
             var fields = ComponentFields.Describe(componentId, bytes!);
             for (var f = 0; f < fields.Count; f++)
             {
@@ -565,6 +635,44 @@ while (window.IsOpen)
         }
     }
 
+    // ---- Extension panels: a dock at the bottom of the center column. Each panel returns its
+    // content every frame; a button click arrives one frame later through the input.
+    var snapshot = new EditorSnapshot(
+        document.Count,
+        history.Depth,
+        document.Exists(selectedId) ? document.GetName(selectedId) : null);
+    var panelTop = viewport.Y + viewport.Height + 12;
+    foreach (var panel in extensions.Panels)
+    {
+        var panelRect = new UiRect(viewport.X, panelTop, viewport.Width, 110);
+        ui.Rect(panelRect, PanelColor());
+        panelClicks.Remove(panel.Id, out var clickedButton);
+        var content = panel.Draw(new EditorPanelInput(snapshot, clickedButton));
+
+        textCount += WriteLabel(font, textSprites, textCount, panel.Id, new Vector2(panelRect.X + 10, panelRect.Y + 4), SubtitleColor());
+        var lineY = panelRect.Y + 26;
+        for (var l = 0; l < content.Lines.Count && l < 4; l++)
+        {
+            textCount += WriteLabel(font, textSprites, textCount, content.Lines[l], new Vector2(panelRect.X + 10, lineY), TextColor());
+            lineY += 18;
+        }
+
+        for (var b = 0; b < content.Buttons.Count && b < 3; b++)
+        {
+            var buttonRect = new UiRect(
+                panelRect.X + panelRect.Width - 10 - ((content.Buttons.Count - b) * 92),
+                panelRect.Y + panelRect.Height - 34,
+                88,
+                26);
+            if (ui.Button($"panel:{panel.Id}:{b}", buttonRect, ButtonColor()))
+            {
+                panelClicks[panel.Id] = content.Buttons[b];
+            }
+        }
+
+        panelTop += 110;
+    }
+
     var footer = $"entities: {document.Count}   undo: {history.Depth}   {status}" + (play is not null ? "   PLAYING" : string.Empty);
     textCount += WriteLabel(font, textSprites, textCount, footer, new Vector2(viewport.X + 8, viewport.Y + viewport.Height - 24), TextColor());
 
@@ -604,6 +712,16 @@ return 0;
 // stop and click-selection without a human.
 void RunSmokeStep()
 {
+    if (framesRendered == 5)
+    {
+        // Extension proof: the inspector for component 63 comes from the separate demo assembly.
+        var inspector = extensions.InspectorFor(63);
+        Console.WriteLine(
+            inspector is null
+                ? "smoke extensions: no inspector for 63"
+                : $"smoke extensions: inspector for 63 from {inspector.GetType().Assembly.GetName().Name}, panels: {extensions.Panels.Count}");
+    }
+
     if (framesRendered == 10)
     {
         var id = document.Entities[0];
@@ -651,6 +769,29 @@ void RunSmokeStep()
         play = PlaySession.Start(document);
         playLoop = new GameLoop(play.World);
         status = "PLAYING";
+    }
+
+    if (framesRendered == 35)
+    {
+        // A live edit through the extension inspector: the same Describe/Apply path the panel
+        // uses when the user types into a custom field.
+        var inspector = extensions.InspectorFor(63);
+        var owner = document.Entities.FirstOrDefault(id => document.TryGetComponentBytes(id, 63, out _));
+        if (inspector is not null && owner != Guid.Empty)
+        {
+            document.TryGetComponentBytes(owner, 63, out var bytes);
+            var edited = inspector.Apply(bytes!, 0, "24");
+            if (edited is not null)
+            {
+                history.Execute(new SetComponentBytesCommand(owner, 63, edited));
+                Console.WriteLine("smoke extension edit: DemoSprite.SizeX = 24 through IComponentInspector");
+                status = "smoke extension edit";
+            }
+        }
+        else
+        {
+            Console.WriteLine("smoke extension edit: no DemoSprite in this document");
+        }
     }
 
     if (framesRendered == 40)
@@ -739,7 +880,8 @@ void EnsureSelection()
     }
 }
 
-UiRect ViewportRect() => new(264, 12, window.Width - 264 - 260 - 36, window.Height - 24);
+// Same rect the frame draws: the center column between the panels, shrunk by the panel dock.
+UiRect ViewportRect() => new(264, 12, window.Width - 272 - 12 - 264, window.Height - 24 - panelDockHeight);
 
 static Matrix4x4 ScreenProjection(int width, int height) => new Camera2D
 {
