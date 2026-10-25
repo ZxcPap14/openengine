@@ -33,6 +33,8 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private ID3D11DeviceContext* _context;
     private IDXGISwapChain1* _swapChain;
     private ID3D11RenderTargetView* _renderTargetView;
+    private ID3D11RenderTargetView* _backBufferView;
+    private readonly Dictionary<int, nint> _renderTargets = [];
     private ID3D11VertexShader* _vertexShader;
     private ID3D11PixelShader* _pixelShader;
     private ID3D11PixelShader* _textPixelShader;
@@ -138,6 +140,76 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
 
         var color = stackalloc float[4] { clearColor.X, clearColor.Y, clearColor.Z, clearColor.W };
         _context->ClearRenderTargetView(_renderTargetView, color);
+    }
+
+    /// <inheritdoc />
+    public TextureHandle CreateRenderTarget(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+        var description = new Texture2DDesc
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.FormatR8G8B8A8Unorm,
+            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
+            Usage = Usage.Default,
+            BindFlags = (uint)(BindFlag.RenderTarget | BindFlag.ShaderResource),
+            CPUAccessFlags = 0,
+            MiscFlags = 0,
+        };
+
+        ID3D11Texture2D* texture = null;
+        ThrowIfFailed(_device->CreateTexture2D(&description, null, &texture), "CreateTexture2D(target)");
+
+        var id = _nextTextureId++;
+        try
+        {
+            ID3D11RenderTargetView* targetView = null;
+            ThrowIfFailed(
+                _device->CreateRenderTargetView((ID3D11Resource*)(void*)texture, null, &targetView),
+                "CreateRenderTargetView(target)");
+            _renderTargets[id] = (nint)targetView;
+
+            ID3D11ShaderResourceView* view = null;
+            ThrowIfFailed(
+                _device->CreateShaderResourceView((ID3D11Resource*)(void*)texture, null, &view),
+                "CreateShaderResourceView(target)");
+            _textures[id] = (nint)view;
+        }
+        finally
+        {
+            texture->Release();
+        }
+
+        return new TextureHandle(id);
+    }
+
+    /// <inheritdoc />
+    public void SetRenderTarget(TextureHandle? target)
+    {
+        if (target is { } handle)
+        {
+            if (!_renderTargets.TryGetValue(handle.Id, out var stored))
+            {
+                throw new ArgumentException($"Texture {handle.Id} is not a render target.", nameof(target));
+            }
+
+            _renderTargetView = (ID3D11RenderTargetView*)stored;
+            return;
+        }
+
+        // The back-buffer view survives Resize (it is recreated with the swap chain), so
+        // returning to it is always valid.
+        if (_backBufferView is null)
+        {
+            throw new InvalidOperationException("The device has no back buffer to return to.");
+        }
+
+        _renderTargetView = _backBufferView;
     }
 
     /// <inheritdoc />
@@ -300,6 +372,13 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
 
         _textures.Clear();
 
+        foreach (var target in _renderTargets.Values)
+        {
+            ((IUnknown*)target)->Release();
+        }
+
+        _renderTargets.Clear();
+
         Release(_blendState);
         Release(_sampler);
 
@@ -435,6 +514,7 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
                 "CreateRenderTargetView");
 
             _renderTargetView = view;
+            _backBufferView = view;
         }
         finally
         {
@@ -757,11 +837,20 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
 
     private void ReleaseRenderTarget()
     {
+        // _renderTargetView and _backBufferView may be the same view (no target switch since the
+        // last resize): release each distinct pointer exactly once.
         if (_renderTargetView is not null)
         {
             _renderTargetView->Release();
-            _renderTargetView = null;
         }
+
+        if (_backBufferView is not null && _backBufferView != _renderTargetView)
+        {
+            _backBufferView->Release();
+        }
+
+        _renderTargetView = null;
+        _backBufferView = null;
     }
 
     private static void ThrowIfFailed(int result, string operation)

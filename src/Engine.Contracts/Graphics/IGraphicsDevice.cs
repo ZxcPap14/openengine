@@ -27,6 +27,20 @@ public interface IGraphicsDevice : IDisposable
     TextureHandle CreateTexture(int width, int height, ReadOnlySpan<byte> rgbaPixels);
 
     /// <summary>
+    /// Creates a GPU-sized RGBA8 texture the frame can render into and sprites can sample —
+    /// the primitive behind viewports and pixel-perfect upscaling.
+    /// </summary>
+    /// <param name="width">Target width in pixels.</param>
+    /// <param name="height">Target height in pixels.</param>
+    TextureHandle CreateRenderTarget(int width, int height);
+
+    /// <summary>
+    /// Redirects rendering into a render target; <c>null</c> returns to the back buffer. Every
+    /// <see cref="BeginFrame"/> clears and binds the target that is active at that moment.
+    /// </summary>
+    void SetRenderTarget(TextureHandle? target);
+
+    /// <summary>
     /// Submits sprites for this frame. The device must not keep the span after the call.
     /// </summary>
     /// <param name="sprites">Sprites to draw.</param>

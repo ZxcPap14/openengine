@@ -37,6 +37,12 @@ public sealed class NullGraphicsDevice : IGraphicsDevice
     /// <summary>Clear color of the latest frame.</summary>
     public Vector4 LastClearColor { get; private set; }
 
+    /// <summary>Number of render targets created.</summary>
+    public int RenderTargetsCreated { get; private set; }
+
+    /// <summary>The render target active for the latest frame; null is the back buffer.</summary>
+    public TextureHandle? LastRenderTarget { get; private set; }
+
     /// <summary>View-projection of the latest sprite submission.</summary>
     public Matrix4x4 LastViewProjection { get; private set; }
 
@@ -56,6 +62,18 @@ public sealed class NullGraphicsDevice : IGraphicsDevice
         Frames++;
         LastClearColor = clearColor;
     }
+
+    /// <inheritdoc />
+    public TextureHandle CreateRenderTarget(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        RenderTargetsCreated++;
+        return new TextureHandle(RenderTargetsCreated);
+    }
+
+    /// <inheritdoc />
+    public void SetRenderTarget(TextureHandle? target) => LastRenderTarget = target;
 
     /// <inheritdoc />
     public TextureHandle CreateTexture(int width, int height, ReadOnlySpan<byte> rgbaPixels)

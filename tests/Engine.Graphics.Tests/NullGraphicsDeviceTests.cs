@@ -30,6 +30,32 @@ public sealed class NullGraphicsDeviceTests
     }
 
     [Fact]
+    public void Render_targets_are_created_and_tracked()
+    {
+        using var device = new NullGraphicsDevice(320, 240);
+        var target = device.CreateRenderTarget(160, 120);
+
+        Assert.Equal(1, device.RenderTargetsCreated);
+
+        device.SetRenderTarget(target);
+        device.BeginFrame(new Vector4(0f, 0f, 0f, 1f));
+        Assert.Equal(target, device.LastRenderTarget);
+
+        device.SetRenderTarget(null);
+        device.BeginFrame(new Vector4(0f, 0f, 0f, 1f));
+        Assert.Null(device.LastRenderTarget);
+    }
+
+    [Fact]
+    public void Render_target_rejects_bad_sizes()
+    {
+        using var device = new NullGraphicsDevice();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => device.CreateRenderTarget(0, 10));
+        Assert.Throws<ArgumentOutOfRangeException>(() => device.CreateRenderTarget(10, -1));
+    }
+
+    [Fact]
     public void Resize_updates_back_buffer()
     {
         using var device = new NullGraphicsDevice();
