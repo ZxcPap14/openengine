@@ -26,5 +26,6 @@ internal static class BenchCatalog
         new InputActionsBench(),
         new UiBuildBench(),
         new TextBuildBench(),
+        new ParticlesEmitBench(),
     ];
 }

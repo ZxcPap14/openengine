@@ -36,7 +36,7 @@ $env:OE_UPDATE_GOLDEN = "1"; dotnet test tests/Engine.Graphics.D3D11.Tests
 
 ```
 src/          Engine.Math, Engine.Contracts, Engine.Modules, Engine.Runtime, ядро и подсистемы
-samples/      HelloClear, HelloSprite, HelloEcs, HelloTiles
+samples/      HelloClear, HelloSprite, HelloEcs, HelloTiles, HelloAudio, HelloUI, Platformer
 tests/        тесты и фикстуры-модули
 benchmarks/   сценарии, бюджеты и базовая линия
 docs/         дизайн, структура, статус, ADR

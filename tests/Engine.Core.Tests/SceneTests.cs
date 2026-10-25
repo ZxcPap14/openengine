@@ -11,6 +11,38 @@ public sealed class SceneTests
     public SceneTests() => EcsTestComponents.Ensure();
 
     [Fact]
+    public void ComponentsWithTailBytesRoundTrip()
+    {
+        // The writer emits the packed size; the reader used to compare it against the marshal
+        // size, which differs whenever a struct ends in byte-sized fields. The guard used to
+        // reject every scene holding such a component.
+        var source = new World();
+        var entity = source.Create();
+        source.Add(entity, new Tagged { Value = 42, Flag = 7 });
+
+        using var stream = new MemoryStream();
+        SceneWriter.Write(source, stream);
+        stream.Position = 0;
+
+        var target = new World();
+        SceneReader.Read(stream, target);
+
+        var found = false;
+        foreach (var chunk in target.Query<Tagged>().Chunks())
+        {
+            var items = chunk.Get<Tagged>();
+            for (var i = 0; i < chunk.Count; i++)
+            {
+                Assert.Equal(42, items[i].Value);
+                Assert.Equal(7, items[i].Flag);
+                found = true;
+            }
+        }
+
+        Assert.True(found);
+    }
+
+    [Fact]
     public void RoundTripPreservesEntitiesAndComponents()
     {
         var source = new World();

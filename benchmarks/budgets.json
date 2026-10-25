@@ -133,6 +133,18 @@
       "budget": 0,
       "absoluteTolerance": 0,
       "source": "internal ceiling: quads write into a preallocated buffer and glyphs are looked up in dictionaries built at bake time, a steady frame allocates nothing"
+    },
+    "particles.emit.1k": {
+      "unit": "ms",
+      "budget": 0.1,
+      "absoluteTolerance": 0.03,
+      "source": "internal ceiling: emit 1k, one integration step and quad emission measured 0.02-0.03 ms locally; the tolerance covers timer jitter on this small workload"
+    },
+    "particles.emit.1k.alloc": {
+      "unit": "bytes",
+      "budget": 0,
+      "absoluteTolerance": 0,
+      "source": "the pool is allocated in the constructor; a steady frame allocates nothing"
     }
   }
 }

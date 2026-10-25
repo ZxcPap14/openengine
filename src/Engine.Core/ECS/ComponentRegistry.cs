@@ -73,7 +73,7 @@ public static class ComponentRegistry
                 throw new InvalidOperationException($"Component id {id} is already used by {taken.Name}.");
             }
 
-            var info = CreateInfo(id, typeof(T));
+            var info = CreateInfo<T>(id);
             IdsByType[typeof(T)] = id;
             ById[id] = info;
             _next = System.Math.Max(_next, id + 1);
@@ -100,7 +100,7 @@ public static class ComponentRegistry
                     $"No component ids left: {MaxComponents} are registered. Register module components explicitly.");
             }
 
-            var info = CreateInfo(id, typeof(T));
+            var info = CreateInfo<T>(id);
             IdsByType[typeof(T)] = id;
             ById[id] = info;
             _next = System.Math.Max(_next, id + 1);
@@ -156,20 +156,9 @@ public static class ComponentRegistry
         return -1;
     }
 
-    private static ComponentTypeInfo CreateInfo(int id, Type type) =>
-        new(id, type, SizeOf(type), LayoutHash(type));
-
-    private static int SizeOf(Type type)
-    {
-        try
-        {
-            return Marshal.SizeOf(type);
-        }
-        catch (ArgumentException)
-        {
-            return 0;
-        }
-    }
+    private static ComponentTypeInfo CreateInfo<T>(int id)
+        where T : unmanaged =>
+        new(id, typeof(T), System.Runtime.CompilerServices.Unsafe.SizeOf<T>(), LayoutHash(typeof(T)));
 
     private static ulong LayoutHash(Type type)
     {

@@ -27,6 +27,8 @@ coverage.*
 
 # Local work area (session notes, history exports, scratch/nuget-local package mirror)
 scratch/
+chat-history.md
+.zcode/
 
 # OS
 Thumbs.db

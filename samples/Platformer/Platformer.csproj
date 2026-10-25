@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Platformer</RootNamespace>
+    <AssemblyName>Platformer</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Engine.Audio\Engine.Audio.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Core\Engine.Core.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Graphics\Engine.Graphics.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Graphics.D3D11\Engine.Graphics.D3D11.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Physics.Minimal\Engine.Physics.Minimal.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Platform.Windows\Engine.Platform.Windows.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Runtime\Engine.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Engine.UI\Engine.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\assets\fonts\DejaVuSans.ttf" Link="DejaVuSans.ttf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

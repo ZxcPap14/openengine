@@ -28,6 +28,13 @@ public struct Frozen
 {
 }
 
+/// <summary>Component with tail byte fields: its marshal size differs from its packed size.</summary>
+public struct Tagged
+{
+    public int Value;
+    public byte Flag;
+}
+
 /// <summary>Registers the test components once, with fixed ids, before any test runs.</summary>
 public static class EcsTestComponents
 {
@@ -38,6 +45,7 @@ public static class EcsTestComponents
         ComponentRegistry.Register<Velocity>(1);
         ComponentRegistry.Register<Health>(2);
         ComponentRegistry.Register<Frozen>(3);
+        ComponentRegistry.Register<Tagged>(4);
     }
 }
 
