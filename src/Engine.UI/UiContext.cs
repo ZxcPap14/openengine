@@ -4,6 +4,31 @@ using OpenEngine.Contracts.Input;
 
 namespace OpenEngine.UI;
 
+/// <summary>Measures the width of a text span in pixels; used to place the caret on click.</summary>
+public delegate float TextWidthMeasure(ReadOnlySpan<char> text);
+
+/// <summary>A snapshot of the edit keys a text field consumes this frame.</summary>
+/// <param name="Backspace">Delete the character before the caret.</param>
+/// <param name="Delete">Delete the character at the caret.</param>
+/// <param name="Left">Move the caret one character left.</param>
+/// <param name="Right">Move the caret one character right.</param>
+/// <param name="Home">Move the caret to the start.</param>
+/// <param name="End">Move the caret to the end.</param>
+/// <param name="Enter">The field reports the edit as submitted.</param>
+public readonly record struct TextFieldKeys(
+    bool Backspace,
+    bool Delete,
+    bool Left,
+    bool Right,
+    bool Home,
+    bool End,
+    bool Enter);
+
+/// <summary>What a text field did this frame.</summary>
+/// <param name="Changed">The text or the caret changed.</param>
+/// <param name="Submitted">Enter was pressed while the field was focused.</param>
+public readonly record struct TextFieldResult(bool Changed, bool Submitted);
+
 /// <summary>
 /// Immediate-mode UI over the sprite renderer: widgets are called every frame between
 /// <see cref="Begin"/> and <see cref="End"/>, write quads into a preallocated buffer, and take
@@ -20,12 +45,15 @@ namespace OpenEngine.UI;
 public sealed class UiContext
 {
     private const int KnobSize = 14;
+    private const int TextPad = 6;
+    private const int MaxTextLength = 128;
 
     private readonly SpriteInstance[] _buffer;
     private readonly TextureHandle _texture;
     private MouseState _mouse;
     private int _count;
     private string? _activeId;
+    private string? _focusId;
     private bool _overUi;
     private bool _begun;
 
@@ -41,6 +69,12 @@ public sealed class UiContext
 
     /// <summary>True when the cursor is over any widget drawn this frame; the game should not feed these clicks to the world.</summary>
     public bool IsMouseOverUi => _overUi;
+
+    /// <summary>The focused widget id, if any; text fields keep focus until a click elsewhere.</summary>
+    public string? FocusedId => _focusId;
+
+    /// <summary>Drops the focus, if the caller owns it (for example after Enter submits the edit).</summary>
+    public void ReleaseFocus() => _focusId = null;
 
     /// <summary>Starts a frame: takes the mouse snapshot and the screen size in pixels.</summary>
     public void Begin(MouseState mouse, int width, int height)
@@ -212,6 +246,136 @@ public sealed class UiContext
         var knobY = rect.Y + (rect.Height - KnobSize) / 2;
         Draw(new UiRect(knobX, knobY, KnobSize, KnobSize), _activeId == id ? Lift(color) : color);
         return changed;
+    }
+
+    /// <summary>
+    /// A single-line text field. Click to focus and place the caret, type through
+    /// <paramref name="typed"/>, edit through <paramref name="keys"/>; Enter reports a submit.
+    /// </summary>
+    /// <remarks>
+    /// The context stays free of input backends: the caller collects characters and key edges from
+    /// its own input source and passes them in. Editing a string allocates by design — strings are
+    /// immutable — but an idle focused frame allocates nothing. Without
+    /// <paramref name="measure"/> a click focuses but cannot aim the caret; it goes to the end.
+    /// </remarks>
+    public TextFieldResult TextField(
+        string id,
+        UiRect rect,
+        ref string text,
+        ref int caret,
+        ReadOnlySpan<char> typed,
+        TextFieldKeys keys,
+        TextWidthMeasure? measure,
+        Vector4 color)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        var hot = rect.Contains(_mouse.Position);
+        if (hot)
+        {
+            _overUi = true;
+        }
+
+        if (_mouse.WasPressed(MouseButton.Left))
+        {
+            if (hot)
+            {
+                _activeId = id;
+                _focusId = id;
+                caret = measure is null ? text.Length : CaretAt(text, _mouse.Position.X - rect.X - TextPad, measure);
+            }
+            else if (_focusId == id)
+            {
+                _focusId = null;
+            }
+        }
+
+        caret = System.Math.Clamp(caret, 0, text.Length);
+        var changed = false;
+        var focused = _focusId == id;
+        if (focused)
+        {
+            if (keys.Left && caret > 0)
+            {
+                caret--;
+                changed = true;
+            }
+
+            if (keys.Right && caret < text.Length)
+            {
+                caret++;
+                changed = true;
+            }
+
+            if (keys.Home && caret != 0)
+            {
+                caret = 0;
+                changed = true;
+            }
+
+            if (keys.End && caret != text.Length)
+            {
+                caret = text.Length;
+                changed = true;
+            }
+
+            if (typed.Length > 0 && text.Length + typed.Length <= MaxTextLength)
+            {
+                var keep = text.AsSpan(0, caret);
+                var rest = text.AsSpan(caret);
+                var builder = new System.Text.StringBuilder(text.Length + typed.Length);
+                builder.Append(keep);
+                foreach (var character in typed)
+                {
+                    if (character >= ' ')
+                    {
+                        builder.Append(character);
+                    }
+                }
+
+                builder.Append(rest);
+                text = builder.ToString();
+                caret = text.Length - rest.Length;
+                changed = true;
+            }
+
+            if (keys.Backspace && caret > 0)
+            {
+                text = string.Concat(text.AsSpan(0, caret - 1), text.AsSpan(caret));
+                caret--;
+                changed = true;
+            }
+
+            if (keys.Delete && caret < text.Length)
+            {
+                text = string.Concat(text.AsSpan(0, caret), text.AsSpan(caret + 1));
+                changed = true;
+            }
+        }
+
+        Draw(rect, Scale(color, 0.5f));
+        Draw(rect.Inset(1), focused ? Scale(color, 0.35f) : Scale(color, 0.22f));
+        if (focused)
+        {
+            var width = measure is not null ? measure(text.AsSpan(0, caret)) : caret * 8f;
+            var caretX = rect.X + TextPad + (int)width;
+            var caretRect = new UiRect(caretX, rect.Y + 3, 2, rect.Height - 6);
+            Draw(caretRect, Lift(color));
+        }
+
+        return new TextFieldResult(changed, focused && keys.Enter);
+    }
+
+    private static int CaretAt(string text, float offset, TextWidthMeasure measure)
+    {
+        for (var i = 0; i <= text.Length; i++)
+        {
+            if (measure(text.AsSpan(0, i)) >= offset)
+            {
+                return i;
+            }
+        }
+
+        return text.Length;
     }
 
     private void Draw(UiRect rect, Vector4 color)
