@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using OpenEngine.Contracts.Graphics;
 using OpenEngine.Contracts.Input;
+using OpenEngine.Core.Assets;
 using OpenEngine.Core.ECS;
 using OpenEngine.Editor;
 using OpenEngine.Editor.Document;
@@ -44,6 +45,37 @@ float MeasureText(ReadOnlySpan<char> text) => font.Measure(text, 1f).X;
 var uiSprites = new SpriteInstance[4096];
 var textSprites = new SpriteInstance[8192];
 var worldSprites = new SpriteInstance[256];
+
+// The asset pipeline: scan Assets/, import through the cache, load the demo texture.
+// Library/ is disposable cache, .meta files carry the asset identity.
+var assetsRoot = Path.Combine(AppContext.BaseDirectory, "Assets");
+var libraryRoot = Path.Combine(AppContext.BaseDirectory, "Library");
+var database = new AssetDatabase(assetsRoot);
+database.Scan();
+var library = new AssetLibrary(libraryRoot, device);
+var importers = new Dictionary<string, IAssetImporter> { ["texture"] = new TextureBmpImporter() };
+var importReport = library.ImportAll(database, importers);
+Console.WriteLine($"assets: {database.Count} found, {importReport.Imported} imported, {importReport.CacheHits} cache hits");
+
+TextureHandle demoTexture = device.WhiteTexture;
+if (database.Entries.FirstOrDefault(entry => entry.Path.EndsWith("demo.bmp", StringComparison.OrdinalIgnoreCase)) is { } demoEntry)
+{
+    demoTexture = library.LoadTexture(database, demoEntry.Id);
+    DemoSprite.TextureAssetDefault = demoEntry.Id;
+    for (var i = 0; i < document.Count; i++)
+    {
+        var id = document.Entities[i];
+        if (document.TryGet<DemoSprite>(id, out var sprite))
+        {
+            sprite.TextureAsset = DemoSprite.TextureAssetDefault;
+            document.Set(id, sprite);
+        }
+    }
+}
+else
+{
+    Console.WriteLine("assets: demo.bmp is missing; the viewport falls back to debug quads");
+}
 
 const int RowHeight = 28;
 const int FieldHeight = 24;
@@ -121,7 +153,7 @@ while (window.IsOpen)
         viewportHeight = viewport.Height;
     }
 
-    // ---- Viewport render: entities as debug quads, the document in edit mode, the world in play.
+    // ---- Viewport render: textured quads where the entity has a sprite, debug quads otherwise.
     var worldCount = 0;
     if (play is not null)
     {
@@ -130,13 +162,38 @@ while (window.IsOpen)
             var positions = chunk.Get<DemoPosition>();
             for (var row = 0; row < chunk.Count && worldCount < worldSprites.Length; row++)
             {
+                if (chunk.Has<DemoSprite>())
+                {
+                    // Sprite entities are drawn textured by the second query.
+                    continue;
+                }
+
+                var position = positions[row];
                 worldSprites[worldCount++] = new SpriteInstance(
-                    new Vector2(positions[row].X - 8f, positions[row].Y - 8f),
+                    new Vector2(position.X - 8f, position.Y - 8f),
                     new Vector2(16f, 16f),
                     new Vector4(0f, 0f, 1f, 1f),
                     device.WhiteTexture,
                     depth: worldCount,
                     color: new Vector4(0.9f, 0.7f, 0.25f, 1f));
+            }
+        }
+
+        foreach (var chunk in play.World.Query<DemoPosition, DemoSprite>().Chunks())
+        {
+            var positions = chunk.Get<DemoPosition>();
+            var sprites = chunk.Get<DemoSprite>();
+            for (var row = 0; row < chunk.Count && worldCount < worldSprites.Length; row++)
+            {
+                var position = positions[row];
+                var sprite = sprites[row];
+                worldSprites[worldCount++] = new SpriteInstance(
+                    new Vector2(position.X - (sprite.SizeX / 2f), position.Y - (sprite.SizeY / 2f)),
+                    new Vector2(sprite.SizeX, sprite.SizeY),
+                    new Vector4(0f, 0f, 1f, 1f),
+                    demoTexture,
+                    depth: worldCount,
+                    color: Vector4.One);
             }
         }
     }
@@ -146,6 +203,20 @@ while (window.IsOpen)
         {
             if (!document.TryGet<DemoPosition>(document.Entities[i], out var position))
             {
+                continue;
+            }
+
+            if (document.TryGet<DemoSprite>(document.Entities[i], out var sprite)
+                && sprite.TextureAsset == DemoSprite.TextureAssetDefault
+                && demoTexture != device.WhiteTexture)
+            {
+                worldSprites[worldCount++] = new SpriteInstance(
+                    new Vector2(position.X - (sprite.SizeX / 2f), position.Y - (sprite.SizeY / 2f)),
+                    new Vector2(sprite.SizeX, sprite.SizeY),
+                    new Vector4(0f, 0f, 1f, 1f),
+                    demoTexture,
+                    depth: worldCount,
+                    color: Vector4.One);
                 continue;
             }
 
@@ -497,8 +568,10 @@ static SceneDocument BuildDemoDocument()
     var player = document.CreateEntity("Player");
     document.Add(player, new DemoPosition { X = -120f, Y = -40f });
     document.Add(player, new DemoSpin { Speed = 90f, Phase = 0 });
+    document.Add(player, new DemoSprite { SizeX = 32f, SizeY = 32f });
     var coin = document.CreateEntity("Coin");
     document.Add(coin, new DemoPosition { X = 40f, Y = -20f });
+    document.Add(coin, new DemoSprite { SizeX = 16f, SizeY = 16f });
     var platform = document.CreateEntity("Platform");
     document.Add(platform, new DemoPosition { X = 160f, Y = 60f });
     return document;
@@ -539,12 +612,27 @@ internal struct DemoSpin
     public int Phase;
 }
 
+/// <summary>
+/// Draws the entity with the demo texture at the given size instead of a debug quad; the asset
+/// GUID is shared by every demo sprite and set once after the asset import.
+/// </summary>
+internal struct DemoSprite
+{
+    public float SizeX;
+    public float SizeY;
+    public Guid TextureAsset;
+
+    /// <summary>Asset id of demo.bmp, assigned at startup; the component stores a copy per entity.</summary>
+    public static Guid TextureAssetDefault;
+}
+
 internal static class DemoComponents
 {
     static DemoComponents()
     {
         ComponentRegistry.Register<DemoPosition>(61);
         ComponentRegistry.Register<DemoSpin>(62);
+        ComponentRegistry.Register<DemoSprite>(63);
     }
 
     public static void Ensure() { }

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Content Include="..\..\assets\fonts\DejaVuSans.ttf" Link="DejaVuSans.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\strings.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

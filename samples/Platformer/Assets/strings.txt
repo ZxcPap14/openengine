@@ -1,0 +1,21 @@
+# Platformer strings, ru/en. Keys must match GameStrings constants.
+
+[locale 0]
+1=Счёт: {0}
+2=Время: {0:F1} с
+3=Вы погибли
+4=Победа!
+5=Заново
+6=Нажми «Заново», чтобы попробовать ещё раз
+7=Сохранено
+8=Счёт: {0}   Время: {1} с
+
+[locale 1]
+1=Score: {0}
+2=Time: {0:F1} s
+3=You died
+4=Victory!
+5=Restart
+6=Press Restart to try again
+7=Saved
+8=Score: {0}   Time: {1} s
