@@ -5,15 +5,11 @@ using OpenEngine.Contracts.Graphics;
 using OpenEngine.Contracts.Input;
 using OpenEngine.Contracts.Physics;
 using OpenEngine.Core.Assets;
-using OpenEngine.Core.ECS;
 using OpenEngine.Core.Input;
-using OpenEngine.Core.Particles;
 using OpenEngine.Core.Rendering;
-using OpenEngine.Core.Scenes;
 using OpenEngine.Graphics;
 using OpenEngine.Graphics.D3D11;
 using OpenEngine.Graphics.Text;
-using OpenEngine.Physics.Minimal;
 using OpenEngine.Platform.Windows;
 using OpenEngine.Runtime.Looping;
 using OpenEngine.UI;
@@ -27,11 +23,10 @@ var frameLimit = args.Length > 0 && int.TryParse(args[0], out var f) ? f : 0;
 using var window = new Win32Window("Open Engine — Platformer", 1280, 720);
 using var device = new D3D11GraphicsDevice(window.Handle, window.Width, window.Height);
 
-const int tileSize = 16;
+const int tileSize = GameSetup.TileSize;
 var atlas = CreateAtlas(device, tileSize);
-var map = BuildMap(atlas, tileSize);
+var map = GameSetup.BuildMap(atlas);
 var renderer = new TilemapRenderer();
-var sprites = new SpriteInstance[4096];
 var uiSprites = new SpriteInstance[256];
 var textSprites = new SpriteInstance[1024];
 var camera = new Camera2D { Zoom = 2f, PixelSnap = true };
@@ -55,14 +50,6 @@ else
 
 using var audio = audioDevice;
 
-ComponentRegistry.Register<PlayerBody>(0);
-ComponentRegistry.Register<GameState>(1);
-
-// The fixed-step loop is the M2 integration seam: the controller and the gameplay rules run in the
-// logic phase, the physics step in the physics phase, sprite emission in the update phase.
-var world = new World();
-var loop = new GameLoop(world, 1d / 60d);
-
 // The game reads actions, not keys; the jump goes through the action buffer, so a press slightly
 // before landing still fires on landing.
 var inputMap = new InputActionMap();
@@ -71,139 +58,12 @@ inputMap.Add("Jump").Bind(Key.Space).Bind(Key.W).Bind(Key.Up).Bind(GamepadButton
 var actions = new InputActions(inputMap);
 var buffer = new ActionBuffer(actions);
 
-// Static level bodies are built once at startup, not per frame: horizontal runs of solid tiles
-// merge into single boxes.
-var physics = new PhysicsWorld();
-TileBodies.Build(map, physics, Layers.Solid);
-
-const float playerHalfWidth = 6f;
-const float playerHalfHeight = 7f;
-var halfExtents = new Vector2(playerHalfWidth, playerHalfHeight);
-var spawn = new Vector2(4.5f * tileSize, 19.5f * tileSize);
-BodyHandle body = BodyHandle.Invalid;
-
-var player = world.Create();
-world.Add(player, new PlayerBody { Body = BodyHandle.Invalid, HalfExtents = halfExtents });
-
-var game = world.Create();
-world.Add(game, new GameState { Score = 0, Health = 3, Checkpoint = spawn, Phase = GamePhase.Playing });
-
-// Sensors: coins to collect, spikes to avoid, the finish line and two checkpoints. Entities are
-// created without bodies first; bodies are bound below, because a loaded save comes back without
-// bodies and gets exactly the same binding pass as a fresh game.
-var sensorEntities = new List<Entity>();
-
-foreach (var (x, y) in new[] { (10, 15), (13, 15), (20, 12), (34, 14), (44, 11), (56, 15), (18, 19), (31, 19), (42, 19) })
-{
-    sensorEntities.Add(CreateSensor(world, new Vector2((x + 0.5f) * tileSize, (y + 0.5f) * tileSize), SensorKind.Coin, 5, new Vector2(5f, 5f)));
-}
-
-foreach (var (x, y) in new[] { (24, 19), (36, 19), (47, 19) })
-{
-    sensorEntities.Add(CreateSensor(world, new Vector2((x + 0.5f) * tileSize, (y + 0.5f) * tileSize), SensorKind.Hazard, 4, new Vector2(7f, 5f)));
-}
-
-sensorEntities.Add(CreateSensor(world, new Vector2(59.5f * tileSize, 19.5f * tileSize), SensorKind.Finish, 6, new Vector2(8f, 15f)));
-sensorEntities.Add(CreateSensor(world, new Vector2(30.5f * tileSize, 19.5f * tileSize), SensorKind.Checkpoint, 7, new Vector2(8f, 15f)));
-sensorEntities.Add(CreateSensor(world, new Vector2(45.5f * tileSize, 19.5f * tileSize), SensorKind.Checkpoint, 7, new Vector2(8f, 15f)));
-
-// A kinematic platform oscillating over the second pit: a timing challenge, one body.
-var mover = world.Create();
-world.Add(mover, new Mover
-{
-    Body = BodyHandle.Invalid,
-    Origin = new Vector2(51.5f * tileSize, 19f * tileSize),
-    Amplitude = 26f,
-    Rate = 1.2f,
-    Phase = 0f,
-    Tile = 3,
-});
-
-// The checkpoint save survives a restart: entities come back with their state, then the binding
-// pass below gives every component a fresh body in the fresh world.
-var sceneStore = new SceneStore();
+// Everything that runs a frame — world, bodies, systems — is built the same way for a fresh run
+// and for a restored save.
 var savePath = Path.Combine(AppContext.BaseDirectory, "platformer-save.scene");
-if (File.Exists(savePath))
-{
-    using (var stream = File.OpenRead(savePath))
-    {
-        sceneStore.Load(stream, world);
-    }
-
-    game = SingleWith<GameState>(world);
-    player = SingleWith<PlayerBody>(world);
-    mover = SingleWith<Mover>(world);
-    sensorEntities.Clear();
-    foreach (var chunk in world.Query<Sensor>().Chunks())
-    {
-        for (var i = 0; i < chunk.Count; i++)
-        {
-            sensorEntities.Add(chunk.Entities[i]);
-        }
-    }
-
-    Console.WriteLine($"save loaded: score {world.Get<GameState>(game).Score}, {sensorEntities.Count} sensors left");
-}
-
-// Binding: one pass over everything that holds a body handle, fresh game or loaded save alike.
-var sensors = new Dictionary<BodyHandle, Entity>();
-foreach (var entity in sensorEntities)
-{
-    var component = world.Get<Sensor>(entity);
-    var category = component.Kind switch
-    {
-        SensorKind.Coin => Layers.Pickup,
-        SensorKind.Hazard => Layers.Hazard,
-        _ => Layers.Trigger,
-    };
-    var sensorBody = physics.CreateBody(new BodyDesc
-    {
-        Type = BodyType.Static,
-        Shape = ShapeDesc.Box(component.HalfExtents),
-        Position = component.Center,
-        IsSensor = true,
-        Category = category,
-        CollisionMask = Layers.Player,
-    });
-    component.Body = sensorBody;
-    world.Set(entity, component);
-    sensors.Add(sensorBody, entity);
-}
-
-var playerComponent = world.Get<PlayerBody>(player);
-var start = world.Get<GameState>(game).Checkpoint;
-body = physics.CreateBody(new BodyDesc
-{
-    Type = BodyType.Dynamic,
-    Shape = ShapeDesc.Box(playerComponent.HalfExtents),
-    Position = start,
-    Friction = 0f,
-    Category = Layers.Player,
-    CollisionMask = Layers.Solid | Layers.Platform | Layers.Pickup | Layers.Hazard | Layers.Trigger,
-});
-playerComponent.Body = body;
-world.Set(player, playerComponent);
-
-var moverComponent = world.Get<Mover>(mover);
-var moverBody = physics.CreateBody(new BodyDesc
-{
-    Type = BodyType.Kinematic,
-    Shape = ShapeDesc.Box(new Vector2(24f, 8f)),
-    Position = moverComponent.Origin,
-    Category = Layers.Platform,
-    CollisionMask = Layers.Solid | Layers.Player,
-});
-moverComponent.Body = moverBody;
-world.Set(mover, moverComponent);
-
-var particles = new ParticleSystem(512);
-var controller = new PlayerControllerSystem(physics, actions, buffer, Layers.Solid | Layers.Platform, particles, sfx);
-var gameplay = new GameplaySystem(physics, game, player, sensors, (map.Height + 2) * tileSize, particles, sfx);
-var emit = new SpriteEmitSystem(physics, map, sprites, particles);
-loop.Logic.Add(controller);
-loop.Logic.Add(gameplay, ["player.controller"]);
-loop.Physics.Add(new PhysicsStepSystem(physics));
-loop.Update.Add(emit);
+var setup = GameSetup.Create(map, actions, buffer, sfx, savePath);
+var sprites = setup.Sprites;
+var loop = setup.Loop;
 
 var clock = Stopwatch.StartNew();
 var lastFrame = clock.Elapsed;
@@ -211,7 +71,7 @@ var framesRendered = 0;
 var alpha = 1f;
 var runTime = TimeSpan.Zero;
 
-Console.WriteLine($"Backend: {(device.IsSoftware ? "WARP" : "hardware")}  map: {map.Width}x{map.Height} tiles  bodies: {physics.BodyCount}  fixed step: 1/60 s");
+Console.WriteLine($"Backend: {(device.IsSoftware ? "WARP" : "hardware")}  map: {map.Width}x{map.Height} tiles  bodies: {setup.Physics.BodyCount}  fixed step: 1/60 s");
 Console.WriteLine("A/D or arrows: move, Space/W/Up or gamepad A: jump, Esc: quit");
 
 while (window.IsOpen)
@@ -233,7 +93,7 @@ while (window.IsOpen)
         device.Resize(window.Width, window.Height);
     }
 
-    var playerState = physics.GetState(body);
+    var playerState = setup.Physics.GetState(setup.PlayerHandle);
     FollowCamera(camera, playerState.InterpolatePosition(alpha), map, device.Width, device.Height);
 
     var halfWidth = device.Width / (2f * camera.Zoom);
@@ -241,11 +101,11 @@ while (window.IsOpen)
     var viewMin = new Vector2(camera.Position.X - halfWidth, camera.Position.Y - halfHeight);
     var viewMax = new Vector2(camera.Position.X + halfWidth, camera.Position.Y + halfHeight);
 
-    emit.Offset = renderer.Build(map, Vector2.Zero, viewMin, viewMax, 0f, sprites);
+    setup.Emit.Offset = renderer.Build(map, Vector2.Zero, viewMin, viewMax, 0f, sprites);
     var report = loop.RunFrame(frameDelta, now.TotalSeconds);
     alpha = (float)report.Alpha;
 
-    ref var gameState = ref world.Get<GameState>(game);
+    ref var gameState = ref setup.World.Get<GameState>(setup.Game);
     if (gameState.Phase == GamePhase.Playing)
     {
         runTime += TimeSpan.FromSeconds(frameDelta);
@@ -287,7 +147,7 @@ while (window.IsOpen)
     var uiWritten = ui.End(uiSprites);
 
     device.BeginFrame(new Vector4(0.05f, 0.06f, 0.10f, 1f));
-    device.DrawSprites(sprites.AsSpan(0, emit.Offset + emit.Count), camera.CreateViewProjection(device.Width, device.Height));
+    device.DrawSprites(sprites.AsSpan(0, setup.Emit.Offset + setup.Emit.Count), camera.CreateViewProjection(device.Width, device.Height));
     device.DrawSprites(uiSprites.AsSpan(0, uiWritten), ScreenProjection(window.Width, window.Height));
     device.DrawSprites(textSprites.AsSpan(0, textCount), ScreenProjection(window.Width, window.Height), SpriteDrawMode.SignedDistanceField);
     device.EndFrame();
@@ -296,7 +156,7 @@ while (window.IsOpen)
     {
         gameState.SaveRequested = false;
         using var saveStream = File.Create(savePath);
-        sceneStore.Save(world, saveStream);
+        setup.Store.Save(setup.World, saveStream);
     }
 
     if (restart)
@@ -304,7 +164,7 @@ while (window.IsOpen)
         // A soft restart: health and the clock reset, collected coins stay collected.
         gameState.Health = 3;
         gameState.Phase = GamePhase.Playing;
-        physics.SetState(body, new BodyState(gameState.Checkpoint, 0f, Vector2.Zero, 0f, gameState.Checkpoint, 0f));
+        setup.Physics.SetState(setup.PlayerHandle, new BodyState(gameState.Checkpoint, 0f, Vector2.Zero, 0f, gameState.Checkpoint, 0f));
         runTime = TimeSpan.Zero;
     }
 
@@ -325,34 +185,6 @@ static Matrix4x4 ScreenProjection(int width, int height) => new Camera2D
     PixelSnap = false,
 }.CreateViewProjection(width, height);
 
-static Entity CreateSensor(World world, Vector2 center, SensorKind kind, int tile, Vector2 halfExtents)
-{
-    var entity = world.Create();
-    world.Add(entity, new Sensor
-    {
-        Body = BodyHandle.Invalid,
-        Kind = kind,
-        Tile = tile,
-        Center = center,
-        HalfExtents = halfExtents,
-    });
-    return entity;
-}
-
-static Entity SingleWith<T>(World world)
-    where T : unmanaged
-{
-    foreach (var chunk in world.Query<T>().Chunks())
-    {
-        if (chunk.Count > 0)
-        {
-            return chunk.Entities[0];
-        }
-    }
-
-    throw new InvalidOperationException($"No entity with {typeof(T).Name} was found.");
-}
-
 static void FollowCamera(Camera2D camera, Vector2 target, Tilemap map, int viewportWidth, int viewportHeight)
 {
     var halfWidth = viewportWidth / (2f * camera.Zoom);
@@ -362,52 +194,6 @@ static void FollowCamera(Camera2D camera, Vector2 target, Tilemap map, int viewp
     camera.Position = new Vector2(
         System.Math.Clamp(target.X, halfWidth, System.Math.Max(halfWidth, size.X - halfWidth)),
         System.Math.Clamp(target.Y, halfHeight, System.Math.Max(halfHeight, size.Y - halfHeight)));
-}
-
-// Ground with two pits to cross, floating platforms, side walls. Tile ids match the atlas:
-// 0 dirt, 1 grass, 3 brick platform; coins, spikes and the finish are entities, not tiles.
-static Tilemap BuildMap(TextureHandle atlas, int tileSize)
-{
-    var map = new Tilemap(64, 24, tileSize, tileSize, 8, 8, atlas);
-    map.Fill(Tilemap.Empty);
-
-    for (var y = 0; y < map.Height; y++)
-    {
-        map[0, y] = 0;
-        map[1, y] = 0;
-        map[62, y] = 0;
-        map[63, y] = 0;
-    }
-
-    for (var x = 0; x < map.Width; x++)
-    {
-        map[x, 20] = 1;
-        for (var y = 21; y < map.Height; y++)
-        {
-            map[x, y] = 0;
-        }
-    }
-
-    foreach (var (from, to) in new[] { (26, 29), (50, 52) })
-    {
-        for (var x = from; x <= to; x++)
-        {
-            for (var y = 20; y < map.Height; y++)
-            {
-                map[x, y] = Tilemap.Empty;
-            }
-        }
-    }
-
-    foreach (var (from, to, row) in new[] { (8, 14, 16), (18, 22, 13), (32, 38, 15), (42, 46, 12), (54, 58, 16) })
-    {
-        for (var x = from; x <= to; x++)
-        {
-            map[x, row] = 3;
-        }
-    }
-
-    return map;
 }
 
 static TextureHandle CreateAtlas(D3D11GraphicsDevice device, int tileSize)
