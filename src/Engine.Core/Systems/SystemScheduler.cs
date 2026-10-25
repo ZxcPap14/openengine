@@ -1,5 +1,7 @@
 namespace OpenEngine.Core.Systems;
 
+using System.Diagnostics;
+using OpenEngine.Core.Diagnostics;
 using OpenEngine.Core.ECS;
 
 /// <summary>Data a system reads and writes during one step.</summary>
@@ -63,12 +65,27 @@ public sealed class SystemScheduler
 {
     private readonly List<Entry> _entries = [];
     private ISystem[]? _resolved;
+    private string?[]? _resolvedModules;
 
     /// <summary>Number of registered systems.</summary>
     public int Count => _entries.Count;
 
     /// <summary>Systems in the order they will run.</summary>
     public IReadOnlyList<ISystem> Systems => _resolved ??= Resolve();
+
+    /// <summary>Module attribution per system, aligned with <see cref="Systems"/>.</summary>
+    public IReadOnlyList<string?> Modules
+    {
+        get
+        {
+            if (_resolved is null)
+            {
+                _resolved = Resolve();
+            }
+
+            return _resolvedModules!;
+        }
+    }
 
     /// <summary>Adds a system that must run after the named ones.</summary>
     /// <param name="system">System to add.</param>
@@ -91,18 +108,42 @@ public sealed class SystemScheduler
             throw new InvalidOperationException($"A system named '{system.Name}' is already registered.");
         }
 
-        _entries.Add(new Entry(system, before, after));
+        _entries.Add(new Entry(system, before, after, system is IModuleScoped scoped ? scoped.ModuleId : null));
         _resolved = null;
+        _resolvedModules = null;
         return this;
     }
 
     /// <summary>Runs every system once, in the resolved order.</summary>
-    public void Run(in FrameContext context)
+    public void Run(in FrameContext context) => Run(context, null);
+
+    /// <summary>
+    /// Runs every system once, in the resolved order, sampling each system into the profiler.
+    /// </summary>
+    /// <remarks>
+    /// Without a profiler this is the plain loop — not a single timer read. With one, each system
+    /// is wrapped in a QPC read (~20 ns); the sample writes into the profiler's preallocated
+    /// arrays, so the zero-allocation invariant of the frame holds.
+    /// </remarks>
+    public void Run(in FrameContext context, FrameProfiler? profiler)
     {
         var systems = Systems;
+        if (profiler is null || !profiler.Enabled)
+        {
+            for (var i = 0; i < systems.Count; i++)
+            {
+                systems[i].Update(context);
+            }
+
+            return;
+        }
+
+        var modules = Modules;
         for (var i = 0; i < systems.Count; i++)
         {
+            var start = Stopwatch.GetTimestamp();
             systems[i].Update(context);
+            profiler.SampleSystem(systems[i].Name, modules[i], Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
     }
 
@@ -148,12 +189,15 @@ public sealed class SystemScheduler
         }
 
         var order = new ISystem[_entries.Count];
+        var moduleIds = new string?[_entries.Count];
         var written = 0;
         while (ready.Count > 0)
         {
             var current = ready.Min;
             ready.Remove(current);
-            order[written++] = _entries[current].System;
+            order[written] = _entries[current].System;
+            moduleIds[written] = _entries[current].ModuleId;
+            written++;
 
             foreach (var next in outgoing[current])
             {
@@ -172,6 +216,7 @@ public sealed class SystemScheduler
                 $"System order has a cycle: {string.Join(" -> ", stuck)}.");
         }
 
+        _resolvedModules = moduleIds;
         return order;
     }
 
@@ -202,5 +247,5 @@ public sealed class SystemScheduler
         incoming[to]++;
     }
 
-    private readonly record struct Entry(ISystem System, string[] Before, string[] After);
+    private readonly record struct Entry(ISystem System, string[] Before, string[] After, string? ModuleId);
 }
