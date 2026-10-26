@@ -27,4 +27,9 @@
     <PackageVersion Include="StbTrueTypeSharp" Version="1.26.12" />
   </ItemGroup>
 
+  <!-- Scripting (pure C# Lua interpreter, MIT — no native dependencies) -->
+  <ItemGroup>
+    <PackageVersion Include="MoonSharp" Version="2.0.0.0" />
+  </ItemGroup>
+
 </Project>
