@@ -99,7 +99,10 @@ public sealed class AssetDatabase
         return extension switch
         {
             ".bmp" => "texture",
+            ".wav" => "sound",
+            ".ttf" => "font",
             ".txt" => "text",
+            ".scene" => "text",
             _ => "raw",
         };
     }

@@ -35,3 +35,42 @@ public sealed class TextureBmpImporter : IAssetImporter
         writer.Write(pixels);
     }
 }
+
+/// <summary>Imports uncompressed RIFF/WAVE files (16-bit PCM or 32-bit float, mono or stereo) as sound artifacts.</summary>
+/// <remarks>The artifact is <c>OSND</c>, a version, the channel count, the sample rate, the interleaved
+/// sample count and interleaved float PCM — exactly what <see cref="OpenEngine.Contracts.Audio.IAudioDevice.CreateSound"/> takes.</remarks>
+public sealed class SoundWavImporter : IAssetImporter
+{
+    /// <inheritdoc />
+    public string Type => "sound";
+
+    /// <inheritdoc />
+    public void Import(string sourcePath, Stream output)
+    {
+        var sound = WavSound.Decode(File.ReadAllBytes(sourcePath));
+        using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
+        writer.Write("OSND"u8);
+        writer.Write(1);
+        writer.Write(sound.Channels);
+        writer.Write(sound.SampleRate);
+        writer.Write(sound.Samples.Length);
+        foreach (var sample in sound.Samples)
+        {
+            writer.Write(sample);
+        }
+    }
+}
+
+/// <summary>Passes a source through verbatim: fonts and other data the game reads as-is.</summary>
+public sealed class RawCopyImporter(string type) : IAssetImporter
+{
+    /// <inheritdoc />
+    public string Type { get; } = type;
+
+    /// <inheritdoc />
+    public void Import(string sourcePath, Stream output)
+    {
+        using var source = File.OpenRead(sourcePath);
+        source.CopyTo(output);
+    }
+}

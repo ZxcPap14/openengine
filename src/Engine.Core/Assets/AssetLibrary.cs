@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using System.Text;
+using OpenEngine.Contracts.Audio;
 using OpenEngine.Contracts.Graphics;
 
 namespace OpenEngine.Core.Assets;
@@ -27,11 +27,13 @@ public readonly record struct ImportReport(int Imported, int CacheHits);
 public sealed class AssetLibrary
 {
     private const string ArtifactMagic = "OIMP";
-    private static readonly byte[] ArtifactMagicBytes = "OIMP"u8.ToArray();
+    private static readonly byte[] TextureMagicBytes = "OIMP"u8.ToArray();
+    private static readonly byte[] SoundMagicBytes = "OSND"u8.ToArray();
     private const int ArtifactVersion = 1;
     private readonly string _libraryRoot;
     private readonly IGraphicsDevice _device;
     private readonly Dictionary<Guid, TextureHandle> _textures = [];
+    private readonly Dictionary<(IAudioDevice, Guid), SoundHandle> _sounds = [];
 
     /// <summary>Creates a library over a cache folder, bound to the device textures upload to.</summary>
     public AssetLibrary(string libraryRoot, IGraphicsDevice device)
@@ -94,25 +96,82 @@ public sealed class AssetLibrary
             throw new FileNotFoundException($"Asset '{entry.Path}' has no imported artifact; run ImportAll first.", artifact);
         }
 
-        var bytes = File.ReadAllBytes(artifact);
+        var (width, height, pixels) = ReadTextureArtifact(artifact);
+        var handle = _device.CreateTexture(width, height, pixels);
+        _textures[id] = handle;
+        return handle;
+    }
+
+    /// <summary>Loads the sound for an asset into the device, caching the handle per device and asset id.</summary>
+    public SoundHandle LoadSound(IAudioDevice device, AssetDatabase database, Guid id)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(database);
+        var entry = database.Find(id) ?? throw new ArgumentException($"Asset {id} is not in the database.", nameof(id));
+        if (_sounds.TryGetValue((device, id), out var cached))
+        {
+            return cached;
+        }
+
+        var artifact = ArtifactPath(entry);
+        if (!File.Exists(artifact))
+        {
+            throw new FileNotFoundException($"Asset '{entry.Path}' has no imported artifact; run ImportAll first.", artifact);
+        }
+
+        var (channels, sampleRate, samples) = ReadSoundArtifact(artifact);
+        var handle = device.CreateSound(samples, channels, sampleRate);
+        _sounds[(device, id)] = handle;
+        return handle;
+    }
+
+    /// <summary>Decodes a texture artifact file: magic, version, width, height, RGBA bytes.</summary>
+    public static (int Width, int Height, byte[] Pixels) ReadTextureArtifact(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
         if (bytes.Length < 16
-            || !bytes.AsSpan(0, 4).SequenceEqual(ArtifactMagicBytes)
+            || !bytes.AsSpan(0, 4).SequenceEqual(TextureMagicBytes)
             || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4)) != ArtifactVersion)
         {
-            throw new InvalidDataException($"Artifact of '{entry.Path}' has an unknown format.");
+            throw new InvalidDataException($"Artifact '{path}' has an unknown format.");
         }
 
         var width = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8));
         var height = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12));
         if (width <= 0 || height <= 0 || bytes.Length < 16 + (width * height * 4))
         {
-            throw new InvalidDataException($"Artifact of '{entry.Path}' is truncated.");
+            throw new InvalidDataException($"Artifact '{path}' is truncated.");
         }
 
-        var pixels = bytes.AsSpan(16, width * height * 4).ToArray();
-        var handle = _device.CreateTexture(width, height, pixels);
-        _textures[id] = handle;
-        return handle;
+        return (width, height, bytes.AsSpan(16, width * height * 4).ToArray());
+    }
+
+    /// <summary>Decodes a sound artifact file: magic, version, channels, sample rate, interleaved float PCM.</summary>
+    public static (int Channels, int SampleRate, float[] Samples) ReadSoundArtifact(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        if (bytes.Length < 20
+            || !bytes.AsSpan(0, 4).SequenceEqual(SoundMagicBytes)
+            || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4)) != ArtifactVersion)
+        {
+            throw new InvalidDataException($"Artifact '{path}' has an unknown format.");
+        }
+
+        var channels = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8));
+        var sampleRate = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(12));
+        var count = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(16));
+        if (channels is not (1 or 2) || sampleRate <= 0 || count < 0 || bytes.Length < 20 + (count * 4))
+        {
+            throw new InvalidDataException($"Artifact '{path}' is truncated or invalid.");
+        }
+
+        var samples = new float[count];
+        for (var i = 0; i < count; i++)
+        {
+            samples[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(20 + (i * 4)));
+        }
+
+        return (channels, sampleRate, samples);
     }
 
     private string ArtifactPath(AssetEntry entry) =>
