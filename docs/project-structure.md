@@ -68,8 +68,8 @@ Pap14DEV/
 │  ├─ Engine.Physics.Minimal/   # AABB-физика: тела, сенсоры, raycast, события
 │  ├─ Engine.Audio/             # миксер, командное кольцо, WASAPI-вывод
 │  ├─ Engine.UI/                # immediate-mode UI: UiContext, виджеты, якоря
-│  ├─ Engine.Scripting.Lua/     # (план)
-│  └─ Engine.Editor/            # (план)
+│  ├─ Engine.Scripting.Lua/     # Lua-песочница MoonSharp: whitelist, бюджет инструкций, ScriptHost-система (M4)
+│  └─ Engine.Editor/            # документная модель, команды, undo/redo, сериализация (M3)
 ├─ assets/
 │  └─ fonts/                    # DejaVu Sans (пермиссивная лицензия) — шрифт SDF-атласа по умолчанию
 ├─ templates/
