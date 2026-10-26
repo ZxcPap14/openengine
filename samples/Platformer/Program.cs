@@ -20,19 +20,23 @@ using Platformer;
 // Args: [frameLimit]
 var frameLimit = args.Length > 0 && int.TryParse(args[0], out var f) ? f : 0;
 
-using var window = new Win32Window("Open Engine — Platformer", 1280, 720);
+// The game manifest carries the window settings; the content facade works identically in a
+// source checkout (imports Assets/ on the fly) and in a built folder (reads Content/).
+var manifest = GameManifestFile.ReadFile(Path.Combine(AppContext.BaseDirectory, "game.json"));
+using var window = new Win32Window(manifest.Title, manifest.Width, manifest.Height);
 using var device = new D3D11GraphicsDevice(window.Handle, window.Width, window.Height);
 
-const int tileSize = GameSetup.TileSize;
-var atlas = CreateAtlas(device, tileSize);
+var content = GameContent.Open(AppContext.BaseDirectory, device);
+Console.WriteLine($"content: {(content.IsBuilt ? "built" : "development")} mode");
+
+var atlas = content.Texture("atlas.bmp");
 var map = GameSetup.BuildMap(atlas);
 var renderer = new TilemapRenderer();
 var uiSprites = new SpriteInstance[256];
 var textSprites = new SpriteInstance[1024];
 var camera = new Camera2D { Zoom = 2f, PixelSnap = true };
 
-var fontPath = Path.Combine(AppContext.BaseDirectory, "DejaVuSans.ttf");
-using var fontStream = File.OpenRead(fontPath);
+using var fontStream = new MemoryStream(content.File("DejaVuSans.ttf"), writable: false);
 var font = FontAtlas.Bake(device, fontStream, 20);
 var ui = new UiContext(device.WhiteTexture);
 
@@ -40,7 +44,7 @@ var ui = new UiContext(device.WhiteTexture);
 Sfx? sfx = null;
 if (WasapiAudioDevice.TryCreate(out var audioDevice, out var audioError))
 {
-    sfx = new Sfx(audioDevice!);
+    sfx = new Sfx(audioDevice!, content);
     Console.WriteLine($"audio: {audioDevice!.SampleRate} Hz");
 }
 else
@@ -62,7 +66,7 @@ var buffer = new ActionBuffer(actions);
 // and for a restored save.
 var savePath = Path.Combine(AppContext.BaseDirectory, "platformer-save.scene");
 var setup = GameSetup.Create(map, actions, buffer, sfx, savePath);
-var strings = GameStrings.Create();
+var strings = GameStrings.Create(content);
 var sprites = setup.Sprites;
 var loop = setup.Loop;
 
@@ -211,52 +215,6 @@ static void FollowCamera(Camera2D camera, Vector2 target, Tilemap map, int viewp
     camera.Position = new Vector2(
         System.Math.Clamp(target.X, halfWidth, System.Math.Max(halfWidth, size.X - halfWidth)),
         System.Math.Clamp(target.Y, halfHeight, System.Math.Max(halfHeight, size.Y - halfHeight)));
-}
-
-static TextureHandle CreateAtlas(D3D11GraphicsDevice device, int tileSize)
-{
-    const int columns = 8;
-    const int rows = 8;
-    var pixels = new byte[columns * tileSize * rows * tileSize * 4];
-    var width = columns * tileSize;
-
-    for (var tile = 0; tile < columns * rows; tile++)
-    {
-        var color = tile switch
-        {
-            0 => new Vector3(120, 90, 60),
-            1 => new Vector3(70, 150, 70),
-            3 => new Vector3(150, 110, 85),
-            4 => new Vector3(200, 70, 70),
-            5 => new Vector3(240, 210, 80),
-            6 => new Vector3(90, 220, 120),
-            48 => new Vector3(240, 200, 90),
-            49 => new Vector3(230, 170, 80),
-            50 => new Vector3(220, 140, 70),
-            51 => new Vector3(210, 110, 60),
-            _ => new Vector3(40, 40, 50),
-        };
-
-        var tileX = (tile % columns) * tileSize;
-        var tileY = (tile / columns) * tileSize;
-
-        for (var y = 0; y < tileSize; y++)
-        {
-            for (var x = 0; x < tileSize; x++)
-            {
-                var index = (((tileY + y) * width) + tileX + x) * 4;
-                var border = x == 0 || y == 0 || x == tileSize - 1 || y == tileSize - 1;
-                var shade = border ? 0.75f : 1f;
-
-                pixels[index] = (byte)(color.X * shade);
-                pixels[index + 1] = (byte)(color.Y * shade);
-                pixels[index + 2] = (byte)(color.Z * shade);
-                pixels[index + 3] = 255;
-            }
-        }
-    }
-
-    return device.CreateTexture(width, rows * tileSize, pixels);
 }
 
 static int WriteLabel(FontAtlas font, SpriteInstance[] destination, int offset, string text, Vector2 position, Vector4 color)

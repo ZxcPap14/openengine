@@ -1,3 +1,4 @@
+using OpenEngine.Core.Assets;
 using OpenEngine.Core.Localization;
 
 namespace Platformer;
@@ -21,10 +22,9 @@ internal static class GameStrings
     public const int Russian = 0;
     public const int English = 1;
 
-    /// <summary>Loads the table from Assets/strings.txt.</summary>
-    public static StringTable Create()
+    /// <summary>Loads the table from the game content — Assets/strings.txt in dev, Content/ when built.</summary>
+    public static StringTable Create(GameContent content)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "strings.txt");
-        return StringTableFile.Load(path, Russian);
+        return content.Strings("strings.txt", Russian);
     }
 }

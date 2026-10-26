@@ -19,8 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\assets\fonts\DejaVuSans.ttf" Link="DejaVuSans.ttf" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Assets\strings.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Dev runs read Assets/ next to the executable; a built game reads Content/ laid out by
+         tools/GameBuilder. .meta files are pipeline metadata and stay out of the output. -->
+    <Content Include="game.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" Exclude="Assets\**\*.meta" />
   </ItemGroup>
 
 </Project>

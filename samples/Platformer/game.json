@@ -1,0 +1,9 @@
+{
+  // Window settings the game reads at startup; modules it mounts (none yet).
+  "window": {
+    "title": "Open Engine — Platformer",
+    "width": 1280,
+    "height": 720
+  },
+  "modules": []
+}

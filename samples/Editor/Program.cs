@@ -46,6 +46,10 @@ var playProfiler = new FrameProfiler { Enabled = true };
 FrameProfilerReport? ProfileSource() => play is not null ? playProfiler.Report() : frameProfiler.Report();
 extensions.Register(new DemoEditorExtension());
 extensions.Register(new ProfilerPanelExtension(ProfileSource));
+// The build panel shells the GameBuilder CLI for the platformer: the DoD "the game builds from
+// the editor" runs through exactly the command CI and the console use.
+var buildPanel = new BuildPanelExtension(FindRepoRoot(), "samples/Platformer");
+extensions.Register(buildPanel);
 var panelDockHeight = extensions.Panels.Count > 0 ? (extensions.Panels.Count * 110) + 12 : 0;
 Console.WriteLine($"extensions: {extensions.ExtensionCount} loaded, panels: {extensions.Panels.Count}");
 
@@ -812,6 +816,13 @@ void RunSmokeStep()
         status = $"smoke pick at {world.X:F0},{world.Y:F0}";
     }
 
+    if (framesRendered == 45)
+    {
+        // The full DoD chain: the editor shells the same one-command build CI uses.
+        Console.WriteLine($"smoke build: {buildPanel.BuildNow()}");
+        status = "smoke build";
+    }
+
     if (framesRendered == 50)
     {
         // Persistence proof: a save/load round trip keeps names and the parent link. Loaded
@@ -880,6 +891,17 @@ void RunSmokeStep()
 }
 
 static nint MakeLParam(Vector2 point) => (nint)(((int)point.Y << 16) | ((int)point.X & 0xFFFF));
+
+string FindRepoRoot()
+{
+    var directory = new DirectoryInfo(AppContext.BaseDirectory);
+    while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "OpenEngine.sln")))
+    {
+        directory = directory.Parent;
+    }
+
+    return directory?.FullName ?? AppContext.BaseDirectory;
+}
 
 void EnsureSelection()
 {
@@ -951,7 +973,85 @@ static Vector4 TextColor() => new(0.88f, 0.90f, 0.95f, 1f);
 
 /// <summary>Demo components for the editor sample; ids pinned away from engine ones.</summary>
 /// <summary>
-/// Editor-panel view of the frame profiler, drawn through IEditorExtension: during play it
+/// Editor panel that builds a game through the GameBuilder CLI: the DoD "the platformer builds
+/// from the editor" runs through the same command the console and CI use. The build blocks the
+/// frame it starts in — a sample does not need a job system for one button.
+/// </summary>
+internal sealed class BuildPanelExtension(string repoRoot, string gameDirectory) : IEditorExtension
+{
+    private readonly List<string> _log = ["not built in this session"];
+
+    public string Id => "build";
+
+    public IReadOnlyList<IComponentInspector> Inspectors { get; } = [];
+
+    public IReadOnlyList<IEditorPanel> Panels => [new Panel(_log, () => BuildNow())];
+
+    /// <summary>Runs the build and records its output; returns the final build line.</summary>
+    public string BuildNow()
+    {
+        var start = System.Diagnostics.Stopwatch.StartNew();
+        var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "dotnet",
+            Arguments = $"run --project tools/GameBuilder -- {gameDirectory}",
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        });
+        if (process is null)
+        {
+            SetLog(["could not start the builder"]);
+            return "failed";
+        }
+
+        var output = process.StandardOutput.ReadToEnd();
+        var errors = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        start.Stop();
+        var separators = new[] { System.Environment.NewLine };
+        var lines = (output + errors)
+            .Split(separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => !line.StartsWith("warning NU", StringComparison.Ordinal))
+            .ToList();
+        lines.Add($"build exit {process.ExitCode} in {start.Elapsed.TotalSeconds:F1} s");
+        SetLog(lines);
+        return $"exit {process.ExitCode} in {start.Elapsed.TotalSeconds:F1} s";
+    }
+
+    private void SetLog(List<string> lines)
+    {
+        _log.Clear();
+        _log.AddRange(lines.TakeLast(4));
+    }
+
+    private sealed class Panel(List<string> log, Action onBuild) : IEditorPanel
+    {
+        public string Id => "build";
+
+        public int Priority => 300;
+
+        public EditorPanelContent Draw(EditorPanelInput input)
+        {
+            if (input.ClickedButtonId == "build")
+            {
+                onBuild();
+            }
+
+            var lines = new List<string>(log);
+            while (lines.Count < 4)
+            {
+                lines.Add(string.Empty);
+            }
+
+            lines.RemoveRange(4, lines.Count - 4);
+            return new EditorPanelContent(lines, ["build"]);
+        }
+    }
+}
+
+/// <summary>/// Editor-panel view of the frame profiler, drawn through IEditorExtension: during play it
 /// reads the play session's profiler, otherwise the editor's own outer frame.
 /// </summary>
 internal sealed class ProfilerPanelExtension(Func<FrameProfilerReport?> source) : IEditorExtension

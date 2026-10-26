@@ -51,7 +51,9 @@ Pap14DEV/
 │  ├─ HelloEcs/                 # ECS и планировщик, 10k–100k сущностей
 │  ├─ HelloTiles/               # тайлмап с отсечением и анимация игрока
 │  ├─ HelloAudio/               # WASAPI-вывод, шины, позиционность, пауза
-│  ├─ Platformer/               # приёмочная игра M2
+│  ├─ Platformer/               # приёмочная игра M2: game.json + Assets (атлас, звуки, строки, шрифт)
+│  ├─ Editor/                  # окно редактора, док панелей расширений, кнопка Build
+│  ├─ EditorExtensions/        # демо-расширение редактора: сборка ссылается только на контракты
 │  └─ Isometric/                # стресс-тест сортировки и батчинга (план)
 ├─ src/
 │  ├─ Engine.Math/
@@ -88,7 +90,8 @@ Pap14DEV/
 │  ├─ Engine.Audio.Tests/       # соответствие и специфика миксера
 │  └─ GoldenImages/             # эталонные BMP
 ├─ tools/
-│  └─ ApiHashGen/               # хеш контрактов для CI и манифестов
+│  ├─ ApiHashGen/               # хеш контрактов для CI и манифестов
+│  └─ GameBuilder/              # одна команда: game.json + Assets → Content + dist
 ├─ Directory.Build.props
 ├─ Directory.Build.targets
 ├─ Directory.Packages.props     # центральное управление версиями пакетов
