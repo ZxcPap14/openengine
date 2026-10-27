@@ -51,7 +51,7 @@ Pap14DEV/
 │  ├─ HelloEcs/                 # ECS и планировщик, 10k–100k сущностей
 │  ├─ HelloTiles/               # тайлмап с отсечением и анимация игрока
 │  ├─ HelloAudio/               # WASAPI-вывод, шины, позиционность, пауза
-│  ├─ Platformer/               # приёмочная игра M2: game.json + Assets (атлас, звуки, строки, шрифт)
+│  ├─ Platformer/               # приёмочная игра M2, с M4 — правила геймплея в Assets/rules.lua (hot reload)
 │  ├─ Editor/                  # окно редактора, док панелей расширений, кнопка Build
 │  ├─ EditorExtensions/        # демо-расширение редактора: сборка ссылается только на контракты
 │  └─ Isometric/                # стресс-тест сортировки и батчинга (план)
@@ -139,7 +139,7 @@ Pap14DEV/
 samples/Platformer/
 ├─ Platformer.csproj
 ├─ game.json              # окно, стартовая сцена, список модулей
-├─ Assets/                # исходники: png, wav, ttf, *.scene, *.meta
+├─ Assets/                # исходники: bmp, wav, ttf, rules.lua (гейплейные правила, hot reload), *.meta
 ├─ Library/               # кэш импорта, в git не попадает
 └─ Content/               # приготовленный контент, в git не попадает
 ```
