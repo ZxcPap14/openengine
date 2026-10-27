@@ -10,6 +10,7 @@ using OpenEngine.Core.Rendering;
 using OpenEngine.Graphics;
 using OpenEngine.Graphics.D3D11;
 using OpenEngine.Graphics.Text;
+using OpenEngine.Modules.Loading;
 using OpenEngine.Platform.Windows;
 using OpenEngine.Runtime.Looping;
 using OpenEngine.UI;
@@ -30,6 +31,24 @@ using var device = new D3D11GraphicsDevice(window.Handle, window.Width, window.H
 
 var content = GameContent.Open(AppContext.BaseDirectory, device);
 Console.WriteLine($"content: {(content.IsBuilt ? "built" : "development")} mode");
+
+// Modules are optional: whatever sits in modules/ next to the game is loaded and reported.
+// Predictable problems (abi, api hash, dependencies) are diagnostics, not crashes — the game
+// runs without the misbehaving module.
+var modulesDirectory = Path.Combine(AppContext.BaseDirectory, "modules");
+if (Directory.Exists(modulesDirectory))
+{
+    var loadResult = new ModuleLoader().Load(ModuleDiscovery.FromDirectory(modulesDirectory));
+    foreach (var diagnostic in loadResult.Diagnostics)
+    {
+        Console.WriteLine($"module: {diagnostic.Code} [{diagnostic.ModuleId ?? "-"}] {diagnostic.Message}");
+    }
+
+    foreach (var module in loadResult.Modules)
+    {
+        Console.WriteLine($"module: {module.Manifest.Id} {module.Manifest.Version} (abi {module.Manifest.Abi})");
+    }
+}
 
 var atlas = content.Texture("atlas.bmp");
 var map = GameSetup.BuildMap(atlas);

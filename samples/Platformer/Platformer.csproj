@@ -17,7 +17,19 @@
     <ProjectReference Include="..\..\src\Engine.Runtime\Engine.Runtime.csproj" />
     <ProjectReference Include="..\..\src\Engine.Scripting.Lua\Engine.Scripting.Lua.csproj" />
     <ProjectReference Include="..\..\src\Engine.UI\Engine.UI.csproj" />
+    <!-- Build order only: the module is deployed as a folder and loaded by ModuleLoader at
+         runtime. The game never references module code (ADR-06). -->
+    <ProjectReference Include="..\HelloModule\HelloModule.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <!-- Modules deploy as folders: next to the executable for dev runs, into the game's modules/
+       folder for GameBuilder (it ships that folder into dist/ verbatim). -->
+  <Target Name="DeployModules" AfterTargets="Build">
+    <Copy SourceFiles="$(ArtifactsPath)\bin\HelloModule\$(Configuration)\HelloModule.dll" DestinationFolder="$(OutDir)modules\hello\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\HelloModule\module.json" DestinationFolder="$(OutDir)modules\hello\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(ArtifactsPath)\bin\HelloModule\$(Configuration)\HelloModule.dll" DestinationFolder="$(MSBuildThisFileDirectory)modules\hello\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\HelloModule\module.json" DestinationFolder="$(MSBuildThisFileDirectory)modules\hello\" SkipUnchangedFiles="true" />
+  </Target>
 
   <ItemGroup>
     <!-- Dev runs read Assets/ next to the executable; a built game reads Content/ laid out by

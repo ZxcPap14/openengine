@@ -9,6 +9,8 @@ artifacts/
 Library/
 Content/
 dist/
+# deployed module folders (filled at build, shipped by GameBuilder)
+modules/
 
 # IDE
 .vs/

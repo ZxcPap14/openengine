@@ -68,6 +68,14 @@ Console.WriteLine($"publish: {publish.Elapsed.TotalSeconds:F1} s");
 CopyDirectory(Path.Combine(gameDirectory, "Content"), Path.Combine(dist, "Content"));
 File.Copy(Path.Combine(gameDirectory, "game.json"), Path.Combine(dist, "game.json"), overwrite: true);
 
+// Modules deploy as folders: whatever the game keeps in modules/ ships verbatim, each folder a
+// module.json plus its assembly. A dev run reads the same layout next to the executable.
+var modules = Path.Combine(gameDirectory, "modules");
+if (Directory.Exists(modules))
+{
+    CopyDirectory(modules, Path.Combine(dist, "modules"));
+}
+
 clock.Stop();
 Console.WriteLine($"build: {dist} in {clock.Elapsed.TotalSeconds:F1} s");
 return 0;

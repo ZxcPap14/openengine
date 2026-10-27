@@ -1,0 +1,12 @@
+{
+  // The SDK example module (docs/sdk/modules.md): a folder with this manifest and the assembly.
+  // apiHash pins the contracts surface the module was built against; tools/ApiHashGen computes it.
+  "id": "hello",
+  "version": "1.0.0",
+  "assembly": "HelloModule.dll",
+  "entryPoint": "HelloModule.HelloModule",
+  "abi": 1,
+  "apiHash": "a4996877f5a30b78",
+  "dependsOn": [],
+  "capabilities": ["greeting"]
+}
