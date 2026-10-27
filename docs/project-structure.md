@@ -54,7 +54,7 @@ Pap14DEV/
 │  ├─ Platformer/               # приёмочная игра M2, с M4 — правила геймплея в Assets/rules.lua (hot reload)
 │  ├─ Editor/                  # окно редактора, док панелей расширений, кнопка Build
 │  ├─ EditorExtensions/        # демо-расширение редактора: сборка ссылается только на контракты
-│  └─ Isometric/                # стресс-тест сортировки и батчинга (план)
+│  └─ Isometry/                # изометрия: ромб-проекция и Y-sorting эмиттером, game.json + атлас (M4)
 ├─ src/
 │  ├─ Engine.Math/
 │  ├─ Engine.Contracts/
