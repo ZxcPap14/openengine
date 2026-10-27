@@ -268,6 +268,112 @@ public class ScriptingLuaTests
         Assert.Contains("instruction budget", host.Errors[0].Message);
     }
 
+    // ---------- hot reload ----------
+
+    [Fact]
+    public void ReloadPicksUpNewBehavior()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"openengine-rules-{Guid.NewGuid():N}.lua");
+        try
+        {
+            File.WriteAllText(path, "function on_update(dt, t) value = 1 end");
+            var sandbox = new LuaSandbox();
+            var world = new World();
+            var buffer = new CommandBuffer(world);
+            var host = new ScriptHost(sandbox);
+            host.LoadWatched(path);
+            host.RegisterHandler("on_update");
+
+            host.Update(new FrameContext(world, buffer, 0.016f, 0.0));
+            Assert.Equal(1, sandbox.Eval("return value").Number);
+            Assert.Equal(0, host.ReloadCount);
+            Assert.Empty(host.Errors);
+
+            File.WriteAllText(path, "function on_update(dt, t) value = 2 end");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));
+
+            host.Update(new FrameContext(world, buffer, 0.016f, 0.0));
+
+            Assert.Equal(2, sandbox.Eval("return value").Number);
+            Assert.Equal(1, host.ReloadCount);
+            Assert.Empty(host.Errors);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void TouchedButUnchangedFileDoesNotReload()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"openengine-rules-{Guid.NewGuid():N}.lua");
+        try
+        {
+            const string source = "function on_update(dt, t) value = 1 end";
+            File.WriteAllText(path, source);
+            var sandbox = new LuaSandbox();
+            var world = new World();
+            var buffer = new CommandBuffer(world);
+            var host = new ScriptHost(sandbox);
+            host.LoadWatched(path);
+            host.RegisterHandler("on_update");
+
+            File.WriteAllText(path, source);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));
+
+            host.Update(new FrameContext(world, buffer, 0.016f, 0.0));
+
+            Assert.Equal(0, host.ReloadCount);
+            Assert.Empty(host.Errors);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void BrokenReloadKeepsOldChunkRunning()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"openengine-rules-{Guid.NewGuid():N}.lua");
+        try
+        {
+            File.WriteAllText(path, "function on_update(dt, t) value = 1 end");
+            var sandbox = new LuaSandbox();
+            var world = new World();
+            var buffer = new CommandBuffer(world);
+            var host = new ScriptHost(sandbox);
+            host.LoadWatched(path);
+            host.RegisterHandler("on_update");
+            host.Update(new FrameContext(world, buffer, 0.016f, 0.0));
+
+            File.WriteAllText(path, "function on_update( broken");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(2));
+
+            host.Update(new FrameContext(world, buffer, 0.016f, 0.0));
+
+            // The fault is captured and the old chunk still served the frame.
+            var error = Assert.Single(host.Errors);
+            Assert.Equal("reload", error.Handler);
+            Assert.Equal(1, sandbox.Eval("return value").Number);
+            Assert.Equal(0, host.ReloadCount);
+
+            File.WriteAllText(path, "function on_update(dt, t) value = 2 end");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(3));
+
+            host.Update(new FrameContext(world, buffer, 0.016f, 0.0));
+
+            Assert.Equal(2, sandbox.Eval("return value").Number);
+            Assert.Equal(1, host.ReloadCount);
+            Assert.Empty(host.Errors);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // ---------- system integration ----------
 
     [Fact]

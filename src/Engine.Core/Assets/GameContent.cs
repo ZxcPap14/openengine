@@ -64,6 +64,16 @@ public sealed class GameContent
     /// <summary>True when loading from a built <c>Content/</c> folder, false when importing on the fly.</summary>
     public bool IsBuilt => _contentMode;
 
+    /// <summary>The on-disk path of a named asset: the built Content file or the source asset.</summary>
+    /// <remarks>Watched sources (hot-reloaded scripts) need the real path, not the cached bytes.</remarks>
+    public string PathOf(string assetPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(assetPath);
+        return _contentMode
+            ? Path.Combine(_root, ContentFileName(assetPath))
+            : Path.Combine(_database!.Root, assetPath);
+    }
+
     /// <summary>The importer set every game and the builder agree on.</summary>
     public static IReadOnlyDictionary<string, IAssetImporter> StandardImporters() => new Dictionary<string, IAssetImporter>
     {
