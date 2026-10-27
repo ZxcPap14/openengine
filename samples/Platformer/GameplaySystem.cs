@@ -6,39 +6,51 @@ using OpenEngine.Core.Systems;
 
 namespace Platformer;
 
+/// <summary>What gameplay detection produced for one logic step; the scripted rules consume it.</summary>
+internal sealed class RuleEvents
+{
+    /// <summary>Sensors touched this step, in contact order; coins and checkpoints are consumed already.</summary>
+    public List<(Entity Sensor, SensorKind Kind)> Touches { get; } = [];
+
+    /// <summary>The player fell off the map this step.</summary>
+    public bool Fell { get; set; }
+
+    public void Reset()
+    {
+        Touches.Clear();
+        Fell = false;
+    }
+}
+
 /// <summary>
-/// Gameplay rules on top of physics: drives the kinematic platforms, reads the contacts the last
-/// step produced (sensors fire on the tick after the touch, which keeps the outcome deterministic)
-/// and applies damage with a respawn at the checkpoint. Falling off the map has no sensor: the
-/// system checks the position directly. Outcomes are published as typed events; feedback (sound,
-/// the saved indicator) lives in <see cref="FeedbackSystem"/>.
+/// Gameplay detection on top of physics: drives the kinematic platforms, reads the contacts the
+/// last step produced (sensors fire on the tick after the touch, which keeps the outcome
+/// deterministic) and watches for falling off the map. The rules — what a touch means — live in
+/// the Lua script behind <see cref="ScriptedRules"/>; this system only prepares the events.
 /// </summary>
 internal sealed class GameplaySystem : ISystem
 {
     private readonly IPhysicsWorld _physics;
-    private readonly Entity _game;
-    private readonly Entity _player;
     private readonly Dictionary<BodyHandle, Entity> _sensors;
+    private readonly Entity _player;
     private readonly float _killY;
     private readonly ParticleSystem _particles;
-    private readonly GameEventChannels _events;
+    private readonly RuleEvents _rules;
 
     public GameplaySystem(
         IPhysicsWorld physics,
-        Entity game,
-        Entity player,
         Dictionary<BodyHandle, Entity> sensors,
+        Entity player,
         float killY,
         ParticleSystem particles,
-        GameEventChannels events)
+        RuleEvents rules)
     {
         _physics = physics;
-        _game = game;
-        _player = player;
         _sensors = sensors;
+        _player = player;
         _killY = killY;
         _particles = particles;
-        _events = events;
+        _rules = rules;
     }
 
     public string Name => "gameplay";
@@ -46,7 +58,8 @@ internal sealed class GameplaySystem : ISystem
     public void Update(in FrameContext context)
     {
         MovePlatforms(context);
-        ApplyContacts(context);
+        _rules.Reset();
+        CollectTouches(context);
         CheckFall(context);
         _particles.Update(context.Delta);
     }
@@ -68,7 +81,7 @@ internal sealed class GameplaySystem : ISystem
         }
     }
 
-    private void ApplyContacts(in FrameContext context)
+    private void CollectTouches(in FrameContext context)
     {
         var contacts = _physics.Contacts;
         for (var i = 0; i < contacts.Length; i++)
@@ -96,49 +109,15 @@ internal sealed class GameplaySystem : ISystem
                 continue;
             }
 
-            switch (sensor.Kind)
+            // Consuming here keeps the outcome deterministic even while the rules are being
+            // reloaded: a touched coin is spent exactly once no matter what the script does.
+            if (sensor.Kind is SensorKind.Coin or SensorKind.Checkpoint)
             {
-                case SensorKind.Coin:
-                    sensor.Consumed = true;
-                    context.World.Set(entity, sensor);
-                    context.World.Get<GameState>(_game).Score++;
-                    _events.Coins.Publish(new CoinCollected(context.World.Get<GameState>(_game).Score));
-                    _particles.Emit(
-                        _physics.GetState(sensor.Body).Position,
-                        new ParticleSpawn(
-                            Count: 14,
-                            Angle: -System.MathF.PI / 2f,
-                            Spread: System.MathF.PI,
-                            Speed: 90f,
-                            SpeedJitter: 0.6f,
-                            Life: 0.4f,
-                            LifeJitter: 0.5f,
-                            Size: 3f,
-                            Gravity: new Vector2(0f, 500f),
-                            Color: new Vector4(1f, 0.85f, 0.35f, 1f)));
-                    _physics.DestroyBody(sensor.Body);
-                    context.Commands.Destroy(entity);
-                    break;
-
-                case SensorKind.Hazard:
-                    Damage(context);
-                    break;
-
-                case SensorKind.Checkpoint:
-                    ref var state = ref context.World.Get<GameState>(_game);
-                    state.Checkpoint = _physics.GetState(sensor.Body).Position;
-                    state.SaveRequested = true;
-                    sensor.Consumed = true;
-                    context.World.Set(entity, sensor);
-                    _events.Checkpoints.Publish(new CheckpointReached());
-                    break;
-
-                case SensorKind.Finish:
-                    var finalScore = context.World.Get<GameState>(_game).Score;
-                    context.World.Get<GameState>(_game).Phase = GamePhase.Won;
-                    _events.Won.Publish(new GameWon(finalScore));
-                    break;
+                sensor.Consumed = true;
+                context.World.Set(entity, sensor);
             }
+
+            _rules.Touches.Add((entity, sensor.Kind));
         }
     }
 
@@ -147,26 +126,7 @@ internal sealed class GameplaySystem : ISystem
         var player = context.World.Get<PlayerBody>(_player);
         if (_physics.GetState(player.Body).Position.Y > _killY)
         {
-            Damage(context);
-        }
-    }
-
-    private void Damage(in FrameContext context)
-    {
-        ref var game = ref context.World.Get<GameState>(_game);
-        if (game.Phase != GamePhase.Playing)
-        {
-            return;
-        }
-
-        game.Health--;
-        _events.Damage.Publish(new PlayerDamaged(game.Health));
-        var player = context.World.Get<PlayerBody>(_player);
-        var checkpoint = game.Checkpoint;
-        _physics.SetState(player.Body, new BodyState(checkpoint, 0f, Vector2.Zero, 0f, checkpoint, 0f));
-        if (game.Health <= 0)
-        {
-            game.Phase = GamePhase.Died;
+            _rules.Fell = true;
         }
     }
 }

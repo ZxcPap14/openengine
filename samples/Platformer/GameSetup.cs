@@ -40,6 +40,7 @@ internal sealed class GameSetup
     public SpriteInstance[] Sprites { get; }
     public SpriteEmitSystem Emit { get; }
     public FeedbackSystem Feedback { get; }
+    public ScriptedRules Rules { get; }
     public Entity Game { get; }
     public Entity Player { get; }
     public BodyHandle PlayerHandle { get; }
@@ -55,6 +56,7 @@ internal sealed class GameSetup
         SpriteInstance[] sprites,
         SpriteEmitSystem emit,
         FeedbackSystem feedback,
+        ScriptedRules rules,
         Entity game,
         Entity player,
         BodyHandle playerHandle)
@@ -69,13 +71,14 @@ internal sealed class GameSetup
         Sprites = sprites;
         Emit = emit;
         Feedback = feedback;
+        Rules = rules;
         Game = game;
         Player = player;
         PlayerHandle = playerHandle;
     }
 
     /// <summary>Builds a game over the map, restoring <paramref name="savePath"/> when it exists.</summary>
-    public static GameSetup Create(Tilemap map, InputActions actions, ActionBuffer buffer, Sfx? sfx, string savePath)
+    public static GameSetup Create(Tilemap map, InputActions actions, ActionBuffer buffer, Sfx? sfx, string savePath, string rulesPath)
     {
         // Explicit ids keep the scene format stable across builds; Sensor and Mover used to fall
         // onto auto-assigned ids that move when registration order changes.
@@ -227,24 +230,29 @@ internal sealed class GameSetup
         moverComponent.Body = moverBody;
         world.Set(mover, moverComponent);
 
-        // The fixed-step loop is the M2 integration seam: the controller and the gameplay rules run
-        // in the logic phase, the physics step in the physics phase, sprite emission and the event
-        // feedback in the update phase. The rules publish typed events; the feedback subscriber
-        // turns them into sound and the saved indicator.
+        // The fixed-step loop is the M2 integration seam: the controller and gameplay detection
+        // run in the logic phase, physics in the physics phase, sprite emission and the event
+        // feedback in the update phase. The rules live in rules.lua behind ScriptedRules: the
+        // detection system prepares touches and falling, the script decides the effects.
         var particles = new ParticleSystem(512);
         var events = new GameEventChannels();
         var feedback = new FeedbackSystem(events, sfx);
         var sprites = new SpriteInstance[4096];
+        var rules = new RuleEvents();
         // Scoped() attributes every system to the "platformer" module; a real module's system
         // would implement IModuleScoped itself.
         loop.Logic.Add(Scoped(new PlayerControllerSystem(physics, actions, buffer, Layers.Solid | Layers.Platform, particles, events)));
-        loop.Logic.Add(Scoped(new GameplaySystem(physics, game, player, sensors, (map.Height + 2) * TileSize, particles, events)), ["player.controller"]);
+        loop.Logic.Add(
+            Scoped(new GameplaySystem(physics, sensors, player, (map.Height + 2) * TileSize, particles, rules)),
+            ["player.controller"]);
+        var scripted = new ScriptedRules(world, physics, game, player, particles, events, loop.Commands, rules, rulesPath);
+        loop.Logic.Add(scripted.Host, ["gameplay"]);
         loop.Physics.Add(Scoped(new PhysicsStepSystem(physics)));
         var emit = new SpriteEmitSystem(physics, map, sprites, particles);
         loop.Update.Add(Scoped(emit));
         loop.Update.Add(Scoped(feedback), ["sprites.emit"]);
 
-        return new GameSetup(world, physics, loop, profiler, particles, store, savePath, sprites, emit, feedback, game, player, playerHandle);
+        return new GameSetup(world, physics, loop, profiler, particles, store, savePath, sprites, emit, feedback, scripted, game, player, playerHandle);
     }
 
     /// <summary>Attributes a system to the game's module so the profiler sums it onto one line.</summary>
