@@ -1,0 +1,110 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.DotNet.PlatformAbstractions": {
+        "type": "Transitive",
+        "resolved": "3.1.6",
+        "contentHash": "jek4XYaQ/PGUwDKKhwR8K47Uh1189PFzMeLqO83mXrXQVIpARZCcfuDedH50YDTepBkfijCZN5U/vZi++erxtg=="
+      },
+      "Microsoft.Extensions.DependencyModel": {
+        "type": "Transitive",
+        "resolved": "9.0.9",
+        "contentHash": "fNGvKct2De8ghm0Bpfq0iWthtzIWabgOTi+gJhNOPhNJIowXNEUE2eZNW/zNCzrHVA3PXg2yZ+3cWZndC2IqYA=="
+      },
+      "Silk.NET.Core": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "D7AT/nnwlB+4RZ84XY8QNGBZMJI5z9l4CSSETIJ1wCfRJzRt/341y3MRZ4HbnFz4r/IGaWOEZr86iE+0/65yyQ==",
+        "dependencies": {
+          "Microsoft.DotNet.PlatformAbstractions": "3.1.6",
+          "Microsoft.Extensions.DependencyModel": "9.0.9"
+        }
+      },
+      "Silk.NET.Maths": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "r8PdIVzME8EH0qAgbmRPO87I4GfgR2j8TofT7EMuRJDf1QluoQwnVypDoFJjQ2ZBSRsGYk5unYxxogI05Ogsmw=="
+      },
+      "engine.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Math": "[0.1.0, )"
+        }
+      },
+      "engine.core": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )",
+          "Engine.Math": "[0.1.0, )"
+        }
+      },
+      "engine.graphics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )",
+          "Engine.Math": "[0.1.0, )",
+          "StbTrueTypeSharp": "[1.26.12, )"
+        }
+      },
+      "engine.graphics.d3d11": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )",
+          "Engine.Graphics": "[0.1.0, )",
+          "Silk.NET.DXGI": "[2.23.0, )",
+          "Silk.NET.Direct3D11": "[2.23.0, )"
+        }
+      },
+      "engine.math": {
+        "type": "Project"
+      },
+      "engine.modules": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
+      "engine.platform.windows": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
+      "engine.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[0.1.0, )",
+          "Engine.Core": "[0.1.0, )",
+          "Engine.Modules": "[0.1.0, )"
+        }
+      },
+      "Silk.NET.Direct3D11": {
+        "type": "CentralTransitive",
+        "requested": "[2.23.0, )",
+        "resolved": "2.23.0",
+        "contentHash": "BDuGPdtbN0GA9owLeCGXy5DpdJL+2a2Q1v6dCfXojOO+mk10fbGXpMbyhUmuSLsHOo98mYYmwft0UmtJilW1zg==",
+        "dependencies": {
+          "Silk.NET.Core": "2.23.0",
+          "Silk.NET.DXGI": "2.23.0"
+        }
+      },
+      "Silk.NET.DXGI": {
+        "type": "CentralTransitive",
+        "requested": "[2.23.0, )",
+        "resolved": "2.23.0",
+        "contentHash": "UBzimKRqdsLQ9EirkpwpLRHiSIZoEg0Ytczh0fUnox72yP51hr4sYhGqd16a3+v8jqmZqpJofc68eZW4KYAs5Q==",
+        "dependencies": {
+          "Silk.NET.Core": "2.23.0",
+          "Silk.NET.Maths": "2.23.0"
+        }
+      },
+      "StbTrueTypeSharp": {
+        "type": "CentralTransitive",
+        "requested": "[1.26.12, )",
+        "resolved": "1.26.12",
+        "contentHash": "hCc6/OsfcPa5VsLECcEU2m78WOshBrKwK42nAodSm9Z5wH68f7n66SoiRLCdGCkDaqbWz2TlX4zYHIjogj1HJA=="
+      }
+    }
+  }
+}

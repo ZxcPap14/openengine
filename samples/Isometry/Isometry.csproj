@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Isometry</RootNamespace>
+    <AssemblyName>Isometry</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Engine.Core\Engine.Core.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Graphics\Engine.Graphics.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Graphics.D3D11\Engine.Graphics.D3D11.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Platform.Windows\Engine.Platform.Windows.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Runtime\Engine.Runtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Dev runs read Assets/ next to the executable; a built game reads Content/ laid out by
+         tools/GameBuilder. .meta files are pipeline metadata and stay out of the output. -->
+    <Content Include="game.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" Exclude="Assets\**\*.meta" />
+  </ItemGroup>
+
+</Project>

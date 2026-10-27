@@ -1,0 +1,9 @@
+{
+  // Window settings; modules stay empty — the sample is a plain game.
+  "window": {
+    "title": "Open Engine — Isometry",
+    "width": 1280,
+    "height": 720
+  },
+  "modules": []
+}
