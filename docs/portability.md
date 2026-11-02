@@ -64,8 +64,11 @@ v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отв
    для DXBC. `X11Window.DisplayHandle` отдаёт X-соединение, которое Vulkan-бэкенду понадобится.
 3. `Engine.Audio.Alsa` или PipeWire (`IAudioDevice`) — по образцу WASAPI.
 4. `tools/GameBuilder`: `dotnet publish -r linux-x64` и `dist` без `.exe`; `game.json` не меняется.
-5. CI-джоба под Linux: сборка + тесты (все, кроме `Engine.Graphics.D3D11.Tests` и `Engine.Platform.Windows.Tests`,
-   которым нужен Windows) + `scripts\portability.ps1`.
+5. CI-джоба под Linux — сделана (2026-11-03): джоба `linux` в `ci.yml` на `ubuntu-latest` гоняет 13 наборов,
+   которые не трогают Windows-API (`Core`, `Runtime`, `Modules`, `Physics`, `Physics.Minimal`,
+   `Physics.Conformance`, `Audio.Conformance`, `UI`, `Scripting.Lua`, `Editor`, `Graphics`, `Benchmarks`,
+   `Platform.Linux`), каждый через `restore --locked-mode` + `test -c Release`. Это первое место, где
+   Linux-код исполняется, а не только компилируется; первый прогон будет на раннере GitHub.
 
 Контракты при этом не меняются: новые backend-сборки не трогают `Engine.Contracts`, ABI-хеш и
 `docs/api/contracts.hash` остаются те же.
@@ -81,6 +84,7 @@ v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отв
 | ABI X11 закреплён тестами       | `tests/Engine.Platform.Linux.Tests` — 75 тестов: размеры и смещения `XEvent` (192 байт) и `XKeyEvent` (96 байт), наложение union через `MemoryMarshal`, раскладка клавиш, колесо и кнопки мыши                                                                                 |
 | Шейдеры компилируются в SPIR-V  | `pwsh scripts\compile-shaders.ps1` → `dxc -spirv` даёт 3 модуля (1108 / 884 / 1140 байт) в `src/Engine.Graphics.D3D11/Shaders/spirv/`; байткод в репозитории, как `.cso` для DXBC; `SpirvShaderTests` проверяет заголовок (magic `0x07230203`, версия 1.0, id bound, schema 0) |
 | Всё остальное не сломалось      | Release-сборка с `ContinuousIntegrationBuild=true` — 0 предупреждений, 0 ошибок; тесты зелёные; `dotnet format --verify-no-changes` — 0                                                                                                                                        |
+| Linux-джоба заведена в CI       | `ci.yml` → джоба `linux` (`ubuntu-latest`): 13 наборов без Windows-API; локально проверено, что YAML разбирается и каждый набор восстанавливается `dotnet restore <набор> --locked-mode` без NU1004 и без правки `packages.lock.json`; сам прогон на Linux ещё не случался     |
 
 Замер под RID переписывает `packages.lock.json` затронутых проектов (`RestorePackagesWithLockFile`),
 поэтому это разовая проверка, а не шаг пайплайна: в `check.ps1` осталась только текстовая граница.
@@ -99,6 +103,8 @@ Linux-слайса: там сэмплы и переезжают на Windows-с�
   Раскладка клавиш и ABI структур проверены тестами, а не живым окном.
 - SPIR-V-модули ни разу не загружались в драйвер и не проходили через `vkCreateShaderModule`: доказан
   только заголовок (валидный контейнер нужного вида). Что шейдеры работают — докажет Vulkan-пайплайн.
+- Linux-джоба в `ci.yml` написана, но ни разу не запускалась: на этой машине нет ни Linux, ни WSL-дистрибутива,
+  так что доказательство её работоспособности — первый зелёный прогон на раннере, а не локальный замер.
 - `Engine.Graphics.D3D11` и `Engine.Platform.Windows` на Linux не собираются и собираться не должны:
   их место занимают backend-сборки, а не `#if`.
 - macOS не планировался дальше записи в `manifest.md` §8 (Vulkan через MoltenVK, после Linux).
