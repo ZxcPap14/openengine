@@ -5,13 +5,41 @@
 ## Что нужно
 
 - .NET 10 SDK, Windows (рендер — D3D11, ввод — Win32/XInput).
-- Репозиторий движка: `src/` — игра ссылается на проекты движка напрямую. Пакеты собираются локально (`pwsh scripts/pack.ps1`), в nuget.org пока не опубликованы (`docs/sdk/versioning.md`).
+- Пакеты движка: `pwsh scripts/pack.ps1` в репозитории кладёт их в `artifacts/packages`. В nuget.org их пока нет (`docs/sdk/versioning.md`).
+
+## Пакеты движка
+
+Игре нужен только локальный фид пакетов; репозиторий движка — для `GameBuilder` и инструментов.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Engine.Core" Version="0.1.0" />
+  <PackageReference Include="Engine.Graphics" Version="0.1.0" />
+  <PackageReference Include="Engine.Graphics.D3D11" Version="0.1.0" />
+  <PackageReference Include="Engine.Platform.Windows" Version="0.1.0" />
+  <PackageReference Include="Engine.Runtime" Version="0.1.0" />
+  <!-- по вкусу: Engine.Audio, Engine.UI, Engine.Physics.Minimal, Engine.Scripting.Lua, Engine.Modules -->
+</ItemGroup>
+```
+
+`NuGet.config` рядом с игрой — единственный источник, чтобы версии не уезжали в nuget.org:
+
+```xml
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="engine-local" value="D:\path\to\openengine\artifacts\packages" />
+  </packageSources>
+</configuration>
+```
+
+Версия одна на все пакеты — `<Version>` в `Directory.Build.props` движка; игра пишет её же.
 
 ## Структура игры
 
 ```
 MyGame/
-├─ MyGame.csproj          # Exe; ссылки: Engine.Core, Engine.Graphics, Engine.Graphics.D3D11,
+├─ MyGame.csproj          # Exe; PackageReference на Engine.Core, Engine.Graphics, Engine.Graphics.D3D11,
 │                         # Engine.Platform.Windows, Engine.Runtime (+ Engine.Audio, Engine.UI по вкусу)
 ├─ game.json              # окно: заголовок и размер
 ├─ Assets/                # исходники контента: .bmp (текстуры), .wav (звук), .ttf (шрифт), .lua, любые данные

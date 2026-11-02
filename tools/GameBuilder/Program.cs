@@ -57,6 +57,8 @@ if (process is null)
 process.WaitForExit();
 if (process.ExitCode != 0)
 {
+    // MSBuild reports errors on stdout; printing only stderr left the caller with "failed" and no reason.
+    Console.Error.WriteLine(process.StandardOutput.ReadToEnd());
     Console.Error.WriteLine(process.StandardError.ReadToEnd());
     Console.Error.WriteLine("dotnet publish failed.");
     return 1;

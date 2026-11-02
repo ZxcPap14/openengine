@@ -13,7 +13,7 @@
 | M1 · Первый спрайт | ✅ готово | — |
 | M2 · Мини-игра | ✅ готово (закрыт 2026-10-25) | — |
 | M3 · Редактор | ✅ готово (закрыт 2026-10-27) | — |
-| M4 · Альфа | 🔶 в работе (все пять слайсов закрыты; остаток — внешняя приёмка DoD) | внешняя приёмка: игра по `docs/sdk/` без правок движка |
+| M4 · Альфа | ✅ готово (закрыт 2026-11-02) | — |
 
 ---
 
@@ -94,6 +94,8 @@
 | Четвёртый слайс M4 (SDK модулей и документация) | ✅ | `docs/sdk/` (getting-started, modules, scripts); `samples/HelloModule` — первый настоящий module.json в репо, только контракты; платформер грузит модули (dev и dist: `module: hello 1.0.0 (abi 1)` + строка модуля), деплой таргетом и GameBuilder'ом; ADR-18/19 |
 
 | Пятый слайс M4 (пакеты, MIT, политика версий) | ✅ | `IsPackable` только для `src/`; 14 пакетов одной командой `pwsh scripts/pack.ps1` → `artifacts/packages`, версия 0.1.0 одна на все (`Directory.Build.props`), зависимости пакетов из `ProjectReference`; probe-проект восстанавливается только из `artifacts/packages` и компилируется против `EngineAbi` — шаг в `check.ps1` и CI; политика SemVer/депрекации/ABI — `docs/sdk/versioning.md` |
+
+| DoD вехи M4 (внешняя приёмка) | ✅ | игра `CoinRun` в папке вне репозитория: 8 `PackageReference` из `artifacts/packages` + `NuGet.config` с одним локальным источником, сборка без предупреждений; модуль на одном `Engine.Contracts` грузится в dev и `dist`, неверный `apiHash` → `apiHash.mismatch` и игра работает; hot reload правил в dev (`5→7`, счёт 10→17) и в сборке (`Content/rules.lua` `1→9`, счёт 1→10→19); `GameBuilder` → `dist` за 1.1 с, `content: built mode`. Приёмка нашла и закрыла два пробела: `GameBuilder` не печатал причину падения publish, документация не описывала пакеты и укладку модуля (`docs/sdk/getting-started.md`, `modules.md`) |
 
 ---
 
