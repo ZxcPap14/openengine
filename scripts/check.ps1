@@ -32,6 +32,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
     }
 
+    Write-Host '== platform boundary ==' -ForegroundColor Cyan
+    & "$PSScriptRoot\portability.ps1"
+
     Write-Host '== packages ==' -ForegroundColor Cyan
     & "$PSScriptRoot\pack.ps1"
 

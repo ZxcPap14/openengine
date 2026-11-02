@@ -1,0 +1,93 @@
+# Портируемость: где границы платформы
+
+**Начато:** 2026-11-03, первый слайс M5 «После v1».
+**Правило:** тот же, что у `docs/status.md` — только проверяемые факты. «Работает на Linux»
+здесь не написано нигде: Linux-машины нет, есть только кросс-сборка и границы в коде.
+
+v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отвечает на один вопрос: что именно
+придётся написать, чтобы та же игра собралась под Linux, и что из этого уже отгорожено контрактом.
+
+## 1. Граница сегодня
+
+Каждая подсистема, зависящая от ОС, сидит за контрактом в `Engine.Contracts`. Слева — контракт,
+в середине — единственная Windows-реализация, справа — что должен сделать порт.
+
+| Контракт | Windows-реализация | Что нужно для Linux |
+|---|---|---|
+| `IWindow` | `Engine.Platform.Windows/Win32Window` — `user32.dll` + `kernel32.dll` через P/Invoke, окно `CreateWindowEx`, насос сообщений в `ProcessMessage` | X11 или Wayland: окно, surface, очередь событий в те же `ProcessMessage`, DPI и кламп размера |
+| `IInputSource` | `Engine.Platform.Windows/Win32InputSource` — `WM_KEYDOWN`/`WM_MOUSEMOVE`, `xinput1_4.dll` для геймпада | X11-события клавиатуры/мыши + evdev/SDL для геймпада; `InputActionMap` и `ActionBuffer` платформы не знают |
+| `IGraphicsDevice` | `Engine.Graphics.D3D11/D3D11GraphicsDevice` — Silk.NET, DXGI swapchain, HLSL→DXBC шейдеры в `Shaders/*.cso` | `Engine.Graphics.Vulkan`: swapchain, тот же батчер, SPIR-V вместо DXBC. Интерфейс — 15 методов (буферы, текстуры, пайплайны, render target, swapchain, сброс) |
+| `IAudioDevice` | `Engine.Audio.Wasapi/WasapiAudioDevice` — `ole32.dll` и весь COM вручную, shared mode, свой render-поток | ALSA/PipeWire: тот же `Mixer`, свой поток, формат float32 |
+| `IPhysicsWorld` | `Engine.Physics` (Aether, чистый C#) и `Engine.Physics.Minimal` | ничего, обе реализации платформенно-нейтральны |
+| `IEngineModule` | `Engine.Modules` — загрузка `AssemblyLoadContext`-ом | ничего, ABI модуля не платформенный |
+| `IEditorExtension` | `Engine.Editor` + `Engine.Contracts/Editor` | ничего |
+
+## 2. Что уже платформенно-нейтрально
+
+`Engine.Math`, `Engine.Contracts`, `Engine.Core` (ECS, сцены, ассеты, диагностика), `Engine.Runtime`,
+`Engine.Modules`, `Engine.UI`, `Engine.Physics.Minimal`, `Engine.Physics`, `Engine.Scripting.Lua`
+(MoonSharp — чистый C#), `Engine.Editor`, `Engine.Graphics` (батчер, камера, SDF-текст), `Engine.Audio`
+(миксер, null-устройство, командное кольцо).
+
+Проверено поиском по `src/`: литеральных путей с обратным слэшем нет (обратный слэш встречается только
+в экранировании JSON в `SceneJsonExporter`), пути собираются через `Path.Combine` и `GameContent.PathOf`.
+`LoadWatched` опрашивает `LastWriteTimeUtc`, а не Win32-уведомления, — на Linux поведение то же.
+
+Это и есть причина выделения `Engine.Audio.Wasapi`: до него `ole32.dll` и COM лежали в одной сборке
+с миксером, то есть «ядро звука» нельзя было переиспользовать на другой платформе, не таща Windows-код.
+
+## 3. Чем граница держится
+
+`scripts\portability.ps1` — текстовый гейт без сборки:
+
+- `DllImport`, `LibraryImport`, `Marshal.ReleaseComObject` разрешены только в `Engine.Platform.Windows`,
+  `Engine.Graphics.D3D11` и `Engine.Audio.Wasapi`; в любом другом файле `src/` — падение с путём и строкой;
+- шаг входит в `scripts\check.ps1` и в CI, так что P/Invoke не может тихо переехать в ядро.
+
+Аннотации `[SupportedOSPlatform]` этот гейт не проверяет, и это осознанно: CA1416 включён, а в CI-сборке
+предупреждения становятся ошибками, поэтому анализатор сам ловит обращение к Windows-only типу из
+нейтрального кода. Обратная сторона: пометить широко используемый тип нельзя, не пометив всех его
+потребителей. Так уже живёт WASAPI (`WasapiAudioDevice` + его три потребителя на уровне сборки), а
+`D3D11GraphicsDevice`, `Win32Window` и `Win32InputSource` пока без аннотации — их потребители (сэмплы,
+тесты, редактор) её не несут, и переход на `net10.0-windows` для них — работа Linux-слайса, не этого.
+
+## 4. Что остаётся сделать для Linux
+
+Слайсы, в порядке зависимости:
+
+1. `Engine.Platform.Linux` (`IWindow` + `IInputSource` на X11/Wayland) — без окна нечего показать.
+2. `Engine.Graphics.Vulkan` (`IGraphicsDevice`) — самый дорогой кусок: swapchain, дескрипторы, SPIR-V-шейдеры
+   (нужен оффлайн-компилятор, как сейчас `fxc` для DXBC).
+3. `Engine.Audio.Alsa` или PipeWire (`IAudioDevice`) — по образцу WASAPI.
+4. `tools/GameBuilder`: `dotnet publish -r linux-x64` и `dist` без `.exe`; `game.json` не меняется.
+5. CI-джоба под Linux: сборка + тесты (все, кроме `Engine.Graphics.D3D11.Tests` и `Engine.Platform.Windows.Tests`,
+   которым нужен Windows) + `scripts\portability.ps1`.
+
+Контракты при этом не меняются: новые backend-сборки не трогают `Engine.Contracts`, ABI-хеш и
+`docs/api/contracts.hash` остаются те же.
+
+## 5. Доказательства (2026-11-03)
+
+| Что | Чем доказано |
+|---|---|
+| `Engine.Audio` без Windows-кода | WASAPI вынесен в `Engine.Audio.Wasapi` (namespace и класс не менялись, `InternalsVisibleTo` для внутреннего `Mixer`); в `Engine.Audio` не осталось ни `DllImport`, ни `Marshal.ReleaseComObject` |
+| Граница держится | `pwsh scripts\portability.ps1` → `OK: interop confined to 3 backends`; шаг в `check.ps1` и CI |
+| Ядро собирается под Linux | 12 сборок `src/` без Windows-кода: `dotnet build src\<X>\<X>.csproj -c Release -r linux-x64` → 12 из 12, 0 предупреждений, 1,2–1,6 с каждая |
+| Всё остальное не сломалось | Release-сборка с `ContinuousIntegrationBuild=true` — 0 предупреждений, 0 ошибок; тесты зелёные; `dotnet format --verify-no-changes` — 0 |
+
+Замер под RID переписывает `packages.lock.json` затронутых проектов (`RestorePackagesWithLockFile`),
+поэтому это разовая проверка, а не шаг пайплайна: в `check.ps1` осталась только текстовая граница.
+
+Аннотации `[SupportedOSPlatform("windows")]` ставит не гейт, а компилятор: CA1416 в этой сборке —
+жёсткое правило, и `ContinuousIntegrationBuild=true` делает его ошибкой. Поэтому три реализации
+(`D3D11GraphicsDevice`, `Win32Window`, `Win32InputSource`) пока без аннотации — их потребители
+(сэмплы, редактор, тесты) собираются под `net10.0` без `net10.0-windows`. Аннотировать их — работа
+Linux-слайса: там сэмплы и переезжают на Windows-специфичный TFM.
+
+## 6. Границы
+
+- Кросс-сборка под `linux-x64` доказывает только то, что код компилируется под этот RID и не тянет
+  Windows-специфичных ссылок. Запуск, окно, звук и Vulkan на железной Linux-машине не проверялись.
+- `Engine.Graphics.D3D11` и `Engine.Platform.Windows` на Linux не собираются и собираться не должны:
+  их место занимают backend-сборки, а не `#if`.
+- macOS не планировался дальше записи в `manifest.md` §8 (Vulkan через MoltenVK, после Linux).

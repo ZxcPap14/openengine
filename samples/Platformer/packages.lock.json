@@ -32,6 +32,13 @@
           "Engine.Contracts": "[0.1.0, )"
         }
       },
+      "engine.audio.wasapi": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Audio": "[0.1.0, )",
+          "Engine.Contracts": "[0.1.0, )"
+        }
+      },
       "engine.contracts": {
         "type": "Project",
         "dependencies": {

@@ -9,7 +9,7 @@
 | Группа | Пакеты |
 |---|---|
 | Ядро | `Engine.Math`, `Engine.Contracts`, `Engine.Core`, `Engine.Runtime`, `Engine.Modules` |
-| Платформа и рендер | `Engine.Platform.Windows`, `Engine.Graphics`, `Engine.Graphics.D3D11` |
+| Платформа и рендер | `Engine.Platform.Windows`, `Engine.Graphics`, `Engine.Graphics.D3D11`, `Engine.Audio.Wasapi` |
 | Геймплей | `Engine.Physics`, `Engine.Physics.Minimal`, `Engine.Audio`, `Engine.UI`, `Engine.Scripting.Lua` |
 | Инструменты | `Engine.Editor` |
 

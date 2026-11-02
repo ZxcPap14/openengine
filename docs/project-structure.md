@@ -68,7 +68,8 @@ Pap14DEV/
 │  ├─ Engine.Graphics.D3D11/    # устройство вывода и спрайтовый пайплайн
 │  ├─ Engine.Physics/           # адаптер Aether (ADR-12): конверсии, хендлы, события
 │  ├─ Engine.Physics.Minimal/   # AABB-физика: тела, сенсоры, raycast, события
-│  ├─ Engine.Audio/             # миксер, командное кольцо, WASAPI-вывод
+│  ├─ Engine.Audio/             # миксер, командное кольцо, null-устройство
+│  ├─ Engine.Audio.Wasapi/      # WASAPI-вывод: COM вручную, свой render-поток (M5)
 │  ├─ Engine.UI/                # immediate-mode UI: UiContext, виджеты, якоря
 │  ├─ Engine.Scripting.Lua/     # Lua-песочница MoonSharp: whitelist, бюджет инструкций, ScriptHost-система (M4)
 │  └─ Engine.Editor/            # документная модель, команды, undo/redo, сериализация (M3)

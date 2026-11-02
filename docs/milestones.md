@@ -1,6 +1,6 @@
 # Open Engine — прогресс по вехам
 
-**Обновлено:** 2026-11-02 · источник структуры — `docs/design.md`, §13 «Порядок работ».
+**Обновлено:** 2026-11-03 · источник структуры — `docs/design.md`, §13 «Порядок работ».
 **Правило:** тот же, что и в `docs/status.md` — только проверяемые факты; пункт закрыт, когда доказан тестом, замером или приёмкой. Подробности и числа — в `docs/status.md`.
 
 ---
@@ -14,6 +14,7 @@
 | M2 · Мини-игра | ✅ готово (закрыт 2026-10-25) | — |
 | M3 · Редактор | ✅ готово (закрыт 2026-10-27) | — |
 | M4 · Альфа | ✅ готово (закрыт 2026-11-02) | — |
+| M5 · После v1 | 🔶 в работе (начат 2026-11-03) | границы платформы сделаны; впереди Linux-бэкенды, редакторские расширения, свет и 3D |
 
 ---
 
@@ -96,6 +97,18 @@
 | Пятый слайс M4 (пакеты, MIT, политика версий) | ✅ | `IsPackable` только для `src/`; 14 пакетов одной командой `pwsh scripts/pack.ps1` → `artifacts/packages`, версия 0.1.0 одна на все (`Directory.Build.props`), зависимости пакетов из `ProjectReference`; probe-проект восстанавливается только из `artifacts/packages` и компилируется против `EngineAbi` — шаг в `check.ps1` и CI; политика SemVer/депрекации/ABI — `docs/sdk/versioning.md` |
 
 | DoD вехи M4 (внешняя приёмка) | ✅ | игра `CoinRun` в папке вне репозитория: 8 `PackageReference` из `artifacts/packages` + `NuGet.config` с одним локальным источником, сборка без предупреждений; модуль на одном `Engine.Contracts` грузится в dev и `dist`, неверный `apiHash` → `apiHash.mismatch` и игра работает; hot reload правил в dev (`5→7`, счёт 10→17) и в сборке (`Content/rules.lua` `1→9`, счёт 1→10→19); `GameBuilder` → `dist` за 1.1 с, `content: built mode`. Приёмка нашла и закрыла два пробела: `GameBuilder` не печатал причину падения publish, документация не описывала пакеты и укладку модуля (`docs/sdk/getting-started.md`, `modules.md`) |
+
+## M5 · После v1
+
+| Пункт | Статус |
+|---|---|
+
+| Первый слайс M5 (границы платформы) | ✅ | `docs/portability.md` — инвентарь: что за каким контрактом, какая Windows-реализация, что нужно Linux-слайсу, порядок работ; WASAPI вынесен в `Engine.Audio.Wasapi` (класс и namespace те же, `InternalsVisibleTo` для внутреннего `Mixer`), в `Engine.Audio` не осталось P/Invoke и COM; гейт `scripts/portability.ps1` (`DllImport`/`LibraryImport`/`Marshal.ReleaseComObject` только в трёх backend-сборках) — шаг в `check.ps1` и CI; кросс-сборка 12 нейтральных сборок под `linux-x64` — 12 из 12, 0 предупреждений, 1,2–1,6 с; контракты и ABI-хеш не тронуты. Границы: аннотации `[SupportedOSPlatform]` на Windows-реализациях отложены до переезда сэмплов на `net10.0-windows` (CA1416 в CI — ошибка), запуск на Linux не проверялся — машины нет |
+
+| Linux-бэкенды (`Engine.Platform.Linux`, `Engine.Graphics.Vulkan`, звук) | ⬜ | окно и ввод → Vulkan и SPIR-V → ALSA/PipeWire → `GameBuilder` под RID → Linux-джоба CI (`docs/portability.md` §4) |
+
+| Расширения редактора второго поколения, свет, 3D | ⬜ | из `manifest.md` §10, направление не выбрано |
+
 
 ---
 

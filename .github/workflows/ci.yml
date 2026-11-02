@@ -30,6 +30,9 @@ jobs:
       - name: Test
         run: dotnet test OpenEngine.sln -c Release --no-build
 
+      - name: Platform boundary
+        run: pwsh scripts/portability.ps1
+
       - name: Pack
         run: pwsh scripts/pack.ps1
 

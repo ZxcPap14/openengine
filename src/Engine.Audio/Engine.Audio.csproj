@@ -12,6 +12,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Engine.Audio.Tests" />
     <InternalsVisibleTo Include="Engine.Benchmarks" />
+    <!-- The platform backend drives the internal Mixer. -->
+    <InternalsVisibleTo Include="Engine.Audio.Wasapi" />
   </ItemGroup>
 
 </Project>

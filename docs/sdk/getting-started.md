@@ -18,7 +18,7 @@
   <PackageReference Include="Engine.Graphics.D3D11" Version="0.1.0" />
   <PackageReference Include="Engine.Platform.Windows" Version="0.1.0" />
   <PackageReference Include="Engine.Runtime" Version="0.1.0" />
-  <!-- по вкусу: Engine.Audio, Engine.UI, Engine.Physics.Minimal, Engine.Scripting.Lua, Engine.Modules -->
+  <!-- по вкусу: Engine.Audio + Engine.Audio.Wasapi, Engine.UI, Engine.Physics.Minimal, Engine.Scripting.Lua, Engine.Modules -->
 </ItemGroup>
 ```
 
@@ -40,7 +40,7 @@
 ```
 MyGame/
 ├─ MyGame.csproj          # Exe; PackageReference на Engine.Core, Engine.Graphics, Engine.Graphics.D3D11,
-│                         # Engine.Platform.Windows, Engine.Runtime (+ Engine.Audio, Engine.UI по вкусу)
+│                         # Engine.Platform.Windows, Engine.Runtime (+ Engine.Audio и Engine.Audio.Wasapi, Engine.UI по вкусу)
 ├─ game.json              # окно: заголовок и размер
 ├─ Assets/                # исходники контента: .bmp (текстуры), .wav (звук), .ttf (шрифт), .lua, любые данные
 └─ Library/               # кэш импорта — создаётся сам, в git не попадает

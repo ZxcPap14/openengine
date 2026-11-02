@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Engine.Audio\Engine.Audio.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Audio.Wasapi\Engine.Audio.Wasapi.csproj" />
     <ProjectReference Include="..\Engine.Audio.Conformance\Engine.Audio.Conformance.csproj" />
   </ItemGroup>
 

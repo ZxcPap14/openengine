@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Engine.Audio\Engine.Audio.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Audio.Wasapi\Engine.Audio.Wasapi.csproj" />
     <ProjectReference Include="..\..\src\Engine.Core\Engine.Core.csproj" />
     <ProjectReference Include="..\..\src\Engine.Graphics\Engine.Graphics.csproj" />
     <ProjectReference Include="..\..\src\Engine.Graphics.D3D11\Engine.Graphics.D3D11.csproj" />
