@@ -12,15 +12,15 @@ v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отв
 Каждая подсистема, зависящая от ОС, сидит за контрактом в `Engine.Contracts`. Слева — контракт,
 в середине — единственная Windows-реализация, справа — что должен сделать порт.
 
-| Контракт | Windows-реализация | Что нужно для Linux |
-|---|---|---|
-| `IWindow` | `Engine.Platform.Windows/Win32Window` — `user32.dll` + `kernel32.dll` через P/Invoke, окно `CreateWindowEx`, насос сообщений в `ProcessMessage` | ✅ X11: `Engine.Platform.Linux/X11Window` (`XCreateSimpleWindow`, `WM_DELETE_WINDOW`, `ConfigureNotify` → размер). Wayland — нет |
-| `IInputSource` | `Engine.Platform.Windows/Win32InputSource` — `WM_KEYDOWN`/`WM_MOUSEMOVE`, `xinput1_4.dll` для геймпада | ✅ X11: `Engine.Platform.Linux/X11InputSource` (клавиатура, мышь, колесо; `XLookupString` — только Latin-1); геймпад (evdev/SDL) — нет, `GamepadSlotCount` = 0 |
-| `IGraphicsDevice` | `Engine.Graphics.D3D11/D3D11GraphicsDevice` — Silk.NET, DXGI swapchain, HLSL→DXBC шейдеры в `Shaders/*.cso` | `Engine.Graphics.Vulkan`: swapchain, тот же батчер, SPIR-V вместо DXBC. Интерфейс — 15 методов (буферы, текстуры, пайплайны, render target, swapchain, сброс) |
-| `IAudioDevice` | `Engine.Audio.Wasapi/WasapiAudioDevice` — `ole32.dll` и весь COM вручную, shared mode, свой render-поток | ALSA/PipeWire: тот же `Mixer`, свой поток, формат float32 |
-| `IPhysicsWorld` | `Engine.Physics` (Aether, чистый C#) и `Engine.Physics.Minimal` | ничего, обе реализации платформенно-нейтральны |
-| `IEngineModule` | `Engine.Modules` — загрузка `AssemblyLoadContext`-ом | ничего, ABI модуля не платформенный |
-| `IEditorExtension` | `Engine.Editor` + `Engine.Contracts/Editor` | ничего |
+| Контракт           | Windows-реализация                                                                                                                              | Что нужно для Linux                                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IWindow`          | `Engine.Platform.Windows/Win32Window` — `user32.dll` + `kernel32.dll` через P/Invoke, окно `CreateWindowEx`, насос сообщений в `ProcessMessage` | ✅ X11: `Engine.Platform.Linux/X11Window` (`XCreateSimpleWindow`, `WM_DELETE_WINDOW`, `ConfigureNotify` → размер). Wayland — нет                               |
+| `IInputSource`     | `Engine.Platform.Windows/Win32InputSource` — `WM_KEYDOWN`/`WM_MOUSEMOVE`, `xinput1_4.dll` для геймпада                                          | ✅ X11: `Engine.Platform.Linux/X11InputSource` (клавиатура, мышь, колесо; `XLookupString` — только Latin-1); геймпад (evdev/SDL) — нет, `GamepadSlotCount` = 0 |
+| `IGraphicsDevice`  | `Engine.Graphics.D3D11/D3D11GraphicsDevice` — Silk.NET, DXGI swapchain, HLSL→DXBC шейдеры в `Shaders/*.cso`                                     | `Engine.Graphics.Vulkan`: swapchain, тот же батчер, SPIR-V вместо DXBC. Интерфейс — 15 методов (буферы, текстуры, пайплайны, render target, swapchain, сброс)  |
+| `IAudioDevice`     | `Engine.Audio.Wasapi/WasapiAudioDevice` — `ole32.dll` и весь COM вручную, shared mode, свой render-поток                                        | ALSA/PipeWire: тот же `Mixer`, свой поток, формат float32                                                                                                      |
+| `IPhysicsWorld`    | `Engine.Physics` (Aether, чистый C#) и `Engine.Physics.Minimal`                                                                                 | ничего, обе реализации платформенно-нейтральны                                                                                                                 |
+| `IEngineModule`    | `Engine.Modules` — загрузка `AssemblyLoadContext`-ом                                                                                            | ничего, ABI модуля не платформенный                                                                                                                            |
+| `IEditorExtension` | `Engine.Editor` + `Engine.Contracts/Editor`                                                                                                     | ничего                                                                                                                                                         |
 
 ## 2. Что уже платформенно-нейтрально
 
@@ -58,9 +58,10 @@ v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отв
 
 1. `Engine.Platform.Linux` (`IWindow` + `IInputSource` на X11/Wayland) — окно и ввод на X11 сделаны
    (2026-11-03), остались геймпад и Wayland; без окна нечего показать.
-2. `Engine.Graphics.Vulkan` (`IGraphicsDevice`) — самый дорогой кусок: swapchain, дескрипторы, SPIR-V-шейдеры
-   (нужен оффлайн-компилятор, как сейчас `fxc` для DXBC). `X11Window.DisplayHandle` отдаёт X-соединение,
-   которое Vulkan-бэкенду понадобится.
+2. `Engine.Graphics.Vulkan` (`IGraphicsDevice`) — самый дорогой кусок: swapchain, дескрипторы, SPIR-V-шейдеры.
+   SPIR-V-пайплайн готов (2026-11-03): `scripts\compile-shaders.ps1` компилирует те же три шейдера через
+   `dxc -spirv` в `src/Engine.Graphics.D3D11/Shaders/spirv/*.spv`, байткод лежит в репозитории — как `.cso`
+   для DXBC. `X11Window.DisplayHandle` отдаёт X-соединение, которое Vulkan-бэкенду понадобится.
 3. `Engine.Audio.Alsa` или PipeWire (`IAudioDevice`) — по образцу WASAPI.
 4. `tools/GameBuilder`: `dotnet publish -r linux-x64` и `dist` без `.exe`; `game.json` не меняется.
 5. CI-джоба под Linux: сборка + тесты (все, кроме `Engine.Graphics.D3D11.Tests` и `Engine.Platform.Windows.Tests`,
@@ -71,14 +72,15 @@ v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отв
 
 ## 5. Доказательства (2026-11-03)
 
-| Что | Чем доказано |
-|---|---|
-| `Engine.Audio` без Windows-кода | WASAPI вынесен в `Engine.Audio.Wasapi` (namespace и класс не менялись, `InternalsVisibleTo` для внутреннего `Mixer`); в `Engine.Audio` не осталось ни `DllImport`, ни `Marshal.ReleaseComObject` |
-| Граница держится | `pwsh scripts\portability.ps1` → `OK: interop confined to 4 backends`; шаг в `check.ps1` и CI |
-| Ядро собирается под Linux | 12 сборок `src/` без Windows-кода: `dotnet build src\<X>\<X>.csproj -c Release -r linux-x64` → 12 из 12, 0 предупреждений, 1,2–1,6 с каждая |
-| X11-бэкенд собирается под цель | `dotnet build src\Engine.Platform.Linux\Engine.Platform.Linux.csproj -c Release -r linux-x64` → 0 предупреждений, 0 ошибок, 1,4 с |
-| ABI X11 закреплён тестами | `tests/Engine.Platform.Linux.Tests` — 75 тестов: размеры и смещения `XEvent` (192 байт) и `XKeyEvent` (96 байт), наложение union через `MemoryMarshal`, раскладка клавиш, колесо и кнопки мыши |
-| Всё остальное не сломалось | Release-сборка с `ContinuousIntegrationBuild=true` — 0 предупреждений, 0 ошибок; тесты зелёные; `dotnet format --verify-no-changes` — 0 |
+| Что                             | Чем доказано                                                                                                                                                                                                                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Engine.Audio` без Windows-кода | WASAPI вынесен в `Engine.Audio.Wasapi` (namespace и класс не менялись, `InternalsVisibleTo` для внутреннего `Mixer`); в `Engine.Audio` не осталось ни `DllImport`, ни `Marshal.ReleaseComObject`                                                                               |
+| Граница держится                | `pwsh scripts\portability.ps1` → `OK: interop confined to 4 backends`; шаг в `check.ps1` и CI                                                                                                                                                                                  |
+| Ядро собирается под Linux       | 12 сборок `src/` без Windows-кода: `dotnet build src\<X>\<X>.csproj -c Release -r linux-x64` → 12 из 12, 0 предупреждений, 1,2–1,6 с каждая                                                                                                                                    |
+| X11-бэкенд собирается под цель  | `dotnet build src\Engine.Platform.Linux\Engine.Platform.Linux.csproj -c Release -r linux-x64` → 0 предупреждений, 0 ошибок, 1,4 с                                                                                                                                              |
+| ABI X11 закреплён тестами       | `tests/Engine.Platform.Linux.Tests` — 75 тестов: размеры и смещения `XEvent` (192 байт) и `XKeyEvent` (96 байт), наложение union через `MemoryMarshal`, раскладка клавиш, колесо и кнопки мыши                                                                                 |
+| Шейдеры компилируются в SPIR-V  | `pwsh scripts\compile-shaders.ps1` → `dxc -spirv` даёт 3 модуля (1108 / 884 / 1140 байт) в `src/Engine.Graphics.D3D11/Shaders/spirv/`; байткод в репозитории, как `.cso` для DXBC; `SpirvShaderTests` проверяет заголовок (magic `0x07230203`, версия 1.0, id bound, schema 0) |
+| Всё остальное не сломалось      | Release-сборка с `ContinuousIntegrationBuild=true` — 0 предупреждений, 0 ошибок; тесты зелёные; `dotnet format --verify-no-changes` — 0                                                                                                                                        |
 
 Замер под RID переписывает `packages.lock.json` затронутых проектов (`RestorePackagesWithLockFile`),
 поэтому это разовая проверка, а не шаг пайплайна: в `check.ps1` осталась только текстовая граница.
@@ -95,6 +97,8 @@ Linux-слайса: там сэмплы и переезжают на Windows-с�
   Windows-специфичных ссылок. Запуск, окно, звук и Vulkan на железной Linux-машине не проверялись:
   X-сервер ни разу не открывался, `XOpenDisplay` и насос событий живут только в коде, а не в прогоне.
   Раскладка клавиш и ABI структур проверены тестами, а не живым окном.
+- SPIR-V-модули ни разу не загружались в драйвер и не проходили через `vkCreateShaderModule`: доказан
+  только заголовок (валидный контейнер нужного вида). Что шейдеры работают — докажет Vulkan-пайплайн.
 - `Engine.Graphics.D3D11` и `Engine.Platform.Windows` на Linux не собираются и собираться не должны:
   их место занимают backend-сборки, а не `#if`.
 - macOS не планировался дальше записи в `manifest.md` §8 (Vulkan через MoltenVK, после Linux).

@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <Content Include="..\..\assets\fonts\DejaVuSans.ttf" Link="DejaVuSans.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Committed SPIR-V modules: the Vulkan backend will load them, the test only proves they are real bytecode. -->
+    <Content Include="..\..\src\Engine.Graphics.D3D11\Shaders\spirv\*.spv" Link="spirv\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
