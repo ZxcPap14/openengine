@@ -21,9 +21,10 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-# Assemblies whose job is to be the Windows implementation of a contract.
+# Assemblies whose job is to be a platform implementation of a contract.
 $backends = @(
     'Engine.Platform.Windows',
+    'Engine.Platform.Linux',
     'Engine.Graphics.D3D11',
     'Engine.Audio.Wasapi'
 )

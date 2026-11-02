@@ -14,7 +14,7 @@
 | M2 · Мини-игра | ✅ готово (закрыт 2026-10-25) | — |
 | M3 · Редактор | ✅ готово (закрыт 2026-10-27) | — |
 | M4 · Альфа | ✅ готово (закрыт 2026-11-02) | — |
-| M5 · После v1 | 🔶 в работе (начат 2026-11-03) | границы платформы сделаны; впереди Linux-бэкенды, редакторские расширения, свет и 3D |
+| M5 · После v1 | 🔶 в работе (начат 2026-11-03) | границы платформы и X11-окно/ввод сделаны; впереди Vulkan, Linux-звук, геймпад, редакторские расширения, свет и 3D |
 
 ---
 
@@ -105,7 +105,9 @@
 
 | Первый слайс M5 (границы платформы) | ✅ | `docs/portability.md` — инвентарь: что за каким контрактом, какая Windows-реализация, что нужно Linux-слайсу, порядок работ; WASAPI вынесен в `Engine.Audio.Wasapi` (класс и namespace те же, `InternalsVisibleTo` для внутреннего `Mixer`), в `Engine.Audio` не осталось P/Invoke и COM; гейт `scripts/portability.ps1` (`DllImport`/`LibraryImport`/`Marshal.ReleaseComObject` только в трёх backend-сборках) — шаг в `check.ps1` и CI; кросс-сборка 12 нейтральных сборок под `linux-x64` — 12 из 12, 0 предупреждений, 1,2–1,6 с; контракты и ABI-хеш не тронуты. Границы: аннотации `[SupportedOSPlatform]` на Windows-реализациях отложены до переезда сэмплов на `net10.0-windows` (CA1416 в CI — ошибка), запуск на Linux не проверялся — машины нет |
 
-| Linux-бэкенды (`Engine.Platform.Linux`, `Engine.Graphics.Vulkan`, звук) | ⬜ | окно и ввод → Vulkan и SPIR-V → ALSA/PipeWire → `GameBuilder` под RID → Linux-джоба CI (`docs/portability.md` §4) |
+| Второй слайс M5 (окно и ввод на X11) | ✅ | `src/Engine.Platform.Linux` — `X11Window : IWindow` на `libX11.so.6` (P/Invoke, `XCreateSimpleWindow`, `WM_DELETE_WINDOW`, `ConfigureNotify` → размер, Escape закрывает окно как в Win32, `DisplayHandle` отдаёт X-соединение будущему Vulkan) и `X11InputSource : IInputSource` (клавиатура, мышь, колесо; `XLookupKeysym` → `Key` с обобщёнными модификаторами, как VK в Win32; текст только Latin-1 через `XLookupString`); 75 тестов в `tests/Engine.Platform.Linux.Tests` пинуют ABI X11 (`XEvent` 192 байта, `XKeyEvent` 96, смещения полей, наложение union через `MemoryMarshal`) и раскладку; проект собирается под `linux-x64` — 0 предупреждений, 1,4 с; гейт пускает четыре backend-сборки, `pack.ps1` — 16 пакетов; контракты и ABI-хеш не тронуты. Границы: геймпада нет (`GamepadSlotCount` = 0), Wayland нет, X-сервер не открывался ни разу — доказана сборка и чистая логика, а не живое окно |
+
+| Linux-бэкенды (`Engine.Graphics.Vulkan`, звук, геймпад, Wayland) | 🔶 | окно и ввод на X11 сделаны; дальше Vulkan и SPIR-V → ALSA/PipeWire → `GameBuilder` под RID → Linux-джоба CI (`docs/portability.md` §4) |
 
 | Расширения редактора второго поколения, свет, 3D | ⬜ | из `manifest.md` §10, направление не выбрано |
 

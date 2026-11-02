@@ -22,11 +22,8 @@
 Pap14DEV/
 ├─ .github/
 │  ├─ workflows/
-│  │  ├─ ci.yml                 # сборка, тесты, форматирование, анализаторы
-│  │  ├─ abi.yml                # хеш публичной поверхности контрактов
-│  │  ├─ golden.yml             # golden images на WARP
-│  │  ├─ bench.yml              # план: длинный прогон (гейт бюджетов уже в ci.yml)
-│  │  └─ release.yml            # пакеты и GitHub Release по тегу
+│  │  ├─ ci.yml                 # сборка, тесты, форматирование, portability, pack, бюджеты
+│  │  └─ abi.yml                # хеш публичной поверхности контрактов
 │  ├─ ISSUE_TEMPLATE/
 │  └─ PULL_REQUEST_TEMPLATE.md
 ├─ .config/
@@ -64,6 +61,7 @@ Pap14DEV/
 │  ├─ Engine.Runtime/
 │  ├─ Engine.Modules/
 │  ├─ Engine.Platform.Windows/  # окно, ввод, XInput
+│  ├─ Engine.Platform.Linux/    # окно и ввод на X11 (libX11.so.6), геймпада нет (M5)
 │  ├─ Engine.Graphics/          # камера, батчер, отладочная сетка, текст (SDF-атлас)
 │  ├─ Engine.Graphics.D3D11/    # устройство вывода и спрайтовый пайплайн
 │  ├─ Engine.Physics/           # адаптер Aether (ADR-12): конверсии, хендлы, события
@@ -84,6 +82,7 @@ Pap14DEV/
 │  ├─ Engine.Graphics.Tests/    # null-устройство, батчинг, сетка
 │  ├─ Engine.Graphics.D3D11.Tests/  # golden images на WARP
 │  ├─ Engine.Platform.Windows.Tests/ # ввод без окна
+│  ├─ Engine.Platform.Linux.Tests/   # раскладка X11-клавиш и ABI структур XEvent
 │  ├─ Engine.Modules.Tests/     # загрузка и отказ по ABI
 │  ├─ Engine.Benchmarks.Tests/  # логика гейта бюджетов
 │  ├─ Engine.Physics.Conformance/  # общий пакет сценариев для любой физики
@@ -263,13 +262,12 @@ BenchmarkDotNet появится как режим подробной стати
 
 | Workflow | Триггер | Что делает |
 |---|---|---|
-| `ci.yml` | Каждый PR и push в main | Restore, build, тесты, бюджеты бенчмарков, `dotnet format --verify-no-changes`, анализаторы |
+| `ci.yml` | Каждый PR и push в main | Restore, build, тесты (включая golden на WARP), бюджеты бенчмарков, `dotnet format --verify-no-changes`, гейт платформенных вызовов, `pack.ps1` |
 | `abi.yml` | PR, меняющий `Engine.Contracts` | Считает хеш поверхности, сравнивает с базой; без метки `abi-change` и ссылки на ADR — красный |
-| `golden.yml` | PR в графику и рендер | Рендерит сцены на WARP, сравнивает с эталонами, при расхождении кладёт диффы в артефакты |
-| `bench.yml` | Ночью и по метке `bench` | План: длинный прогон и публикация отчёта о распределении; гейт бюджета уже стоит в `ci.yml` |
-| `release.yml` | Тег `v*` | Пакеты в NuGet, GitHub Release, архив редактора и сэмплов |
 
-Раннеры — `windows-latest`: движок в v1 всё равно привязан к D3D11, а Linux-сборка ядра без графики даёт ложное чувство поддержки. Кросс-платформенность появится вместе с Vulkan-бэкендом.
+Отдельных `golden.yml`, `bench.yml` и `release.yml` нет: golden-тесты и бюджеты живут внутри `ci.yml`, пакеты собираются `scripts\pack.ps1`, публикация в nuget.org — ручное решение.
+
+Раннеры — `windows-latest`: движок в v1 всё равно привязан к D3D11, а Linux-сборка ядра без графики даёт ложное чувство поддержки. Ядро при этом уже кросс-собирается под `linux-x64` (`docs/portability.md`), а окно и ввод на X11 собраны — но Linux-машины нет, поэтому джобы под Linux в CI не будет до Vulkan-бэкенда.
 
 ---
 
