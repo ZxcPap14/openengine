@@ -30,6 +30,9 @@ jobs:
       - name: Test
         run: dotnet test OpenEngine.sln -c Release --no-build
 
+      - name: Pack
+        run: pwsh scripts/pack.ps1
+
       - name: Benchmark budgets
         run: dotnet run --project benchmarks/Engine.Benchmarks -c Release --no-build -- --json artifacts/benchmarks/report.json
 

@@ -27,8 +27,21 @@
     <Version>0.1.0</Version>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/ZxcPap14/openengine.git</RepositoryUrl>
     <Description>Open Engine — modular 2D game engine.</Description>
   </PropertyGroup>
+
+  <!-- Only src/ ships as packages, and every package carries the same version (docs/sdk/versioning.md).
+       Samples, tools, tests and fixtures stay local: dotnet pack skips them. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsPackable Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(MSBuildThisFileDirectory)src\'))">true</IsPackable>
+    <PackageReadmeFile Condition="'$(IsPackable)' == 'true'">README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 
   <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' == 'true'">
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

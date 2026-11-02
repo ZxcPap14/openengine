@@ -32,6 +32,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
     }
 
+    Write-Host '== packages ==' -ForegroundColor Cyan
+    & "$PSScriptRoot\pack.ps1"
+
     Write-Host '== benchmark budgets ==' -ForegroundColor Cyan
     dotnet run --project benchmarks\Engine.Benchmarks\Engine.Benchmarks.csproj -c Release --no-build
     if ($LASTEXITCODE -ne 0) { throw 'Benchmark budgets or the baseline gate failed.' }
