@@ -63,7 +63,11 @@ v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отв
    `dxc -spirv` в `src/Engine.Graphics.D3D11/Shaders/spirv/*.spv`, байткод лежит в репозитории — как `.cso`
    для DXBC. `X11Window.DisplayHandle` отдаёт X-соединение, которое Vulkan-бэкенду понадобится.
 3. `Engine.Audio.Alsa` или PipeWire (`IAudioDevice`) — по образцу WASAPI.
-4. `tools/GameBuilder`: `dotnet publish -r linux-x64` и `dist` без `.exe`; `game.json` не меняется.
+4. `tools/GameBuilder` получил `--rid` (2026-11-03): `dotnet run --project tools/GameBuilder -- <игра> --rid win-x64`
+   публикует игру под цель, `dist` несёт apphost этой цели и остаётся framework-dependent
+   (`--self-contained false`, иначе SDK требует явного выбора). `game.json` не меняется. Публикация под
+   `linux-x64` с этой машины не проходит: нет host-пака `Microsoft.NETCore.App.Host.linux-x64` и недоступен
+   CDN пакетов — доказана только ветка `win-x64`, сама цель `linux-x64` ждёт Linux-слайса.
 5. CI-джоба под Linux — сделана (2026-11-03): джоба `linux` в `ci.yml` на `ubuntu-latest` гоняет 13 наборов,
    которые не трогают Windows-API (`Core`, `Runtime`, `Modules`, `Physics`, `Physics.Minimal`,
    `Physics.Conformance`, `Audio.Conformance`, `UI`, `Scripting.Lua`, `Editor`, `Graphics`, `Benchmarks`,
@@ -75,16 +79,17 @@ v1 — Windows x64 с D3D11 (`manifest.md` §8). Всё, что ниже, отв
 
 ## 5. Доказательства (2026-11-03)
 
-| Что                             | Чем доказано                                                                                                                                                                                                                                                                   |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Engine.Audio` без Windows-кода | WASAPI вынесен в `Engine.Audio.Wasapi` (namespace и класс не менялись, `InternalsVisibleTo` для внутреннего `Mixer`); в `Engine.Audio` не осталось ни `DllImport`, ни `Marshal.ReleaseComObject`                                                                               |
-| Граница держится                | `pwsh scripts\portability.ps1` → `OK: interop confined to 4 backends`; шаг в `check.ps1` и CI                                                                                                                                                                                  |
-| Ядро собирается под Linux       | 12 сборок `src/` без Windows-кода: `dotnet build src\<X>\<X>.csproj -c Release -r linux-x64` → 12 из 12, 0 предупреждений, 1,2–1,6 с каждая                                                                                                                                    |
-| X11-бэкенд собирается под цель  | `dotnet build src\Engine.Platform.Linux\Engine.Platform.Linux.csproj -c Release -r linux-x64` → 0 предупреждений, 0 ошибок, 1,4 с                                                                                                                                              |
-| ABI X11 закреплён тестами       | `tests/Engine.Platform.Linux.Tests` — 75 тестов: размеры и смещения `XEvent` (192 байт) и `XKeyEvent` (96 байт), наложение union через `MemoryMarshal`, раскладка клавиш, колесо и кнопки мыши                                                                                 |
-| Шейдеры компилируются в SPIR-V  | `pwsh scripts\compile-shaders.ps1` → `dxc -spirv` даёт 3 модуля (1108 / 884 / 1140 байт) в `src/Engine.Graphics.D3D11/Shaders/spirv/`; байткод в репозитории, как `.cso` для DXBC; `SpirvShaderTests` проверяет заголовок (magic `0x07230203`, версия 1.0, id bound, schema 0) |
-| Всё остальное не сломалось      | Release-сборка с `ContinuousIntegrationBuild=true` — 0 предупреждений, 0 ошибок; тесты зелёные; `dotnet format --verify-no-changes` — 0                                                                                                                                        |
-| Linux-джоба заведена в CI       | `ci.yml` → джоба `linux` (`ubuntu-latest`): 13 наборов без Windows-API; локально проверено, что YAML разбирается и каждый набор восстанавливается `dotnet restore <набор> --locked-mode` без NU1004 и без правки `packages.lock.json`; сам прогон на Linux ещё не случался     |
+| Что                             | Чем доказано                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Engine.Audio` без Windows-кода | WASAPI вынесен в `Engine.Audio.Wasapi` (namespace и класс не менялись, `InternalsVisibleTo` для внутреннего `Mixer`); в `Engine.Audio` не осталось ни `DllImport`, ни `Marshal.ReleaseComObject`                                                                                                                                             |
+| Граница держится                | `pwsh scripts\portability.ps1` → `OK: interop confined to 4 backends`; шаг в `check.ps1` и CI                                                                                                                                                                                                                                                |
+| Ядро собирается под Linux       | 12 сборок `src/` без Windows-кода: `dotnet build src\<X>\<X>.csproj -c Release -r linux-x64` → 12 из 12, 0 предупреждений, 1,2–1,6 с каждая                                                                                                                                                                                                  |
+| X11-бэкенд собирается под цель  | `dotnet build src\Engine.Platform.Linux\Engine.Platform.Linux.csproj -c Release -r linux-x64` → 0 предупреждений, 0 ошибок, 1,4 с                                                                                                                                                                                                            |
+| ABI X11 закреплён тестами       | `tests/Engine.Platform.Linux.Tests` — 75 тестов: размеры и смещения `XEvent` (192 байт) и `XKeyEvent` (96 байт), наложение union через `MemoryMarshal`, раскладка клавиш, колесо и кнопки мыши                                                                                                                                               |
+| Шейдеры компилируются в SPIR-V  | `pwsh scripts\compile-shaders.ps1` → `dxc -spirv` даёт 3 модуля (1108 / 884 / 1140 байт) в `src/Engine.Graphics.D3D11/Shaders/spirv/`; байткод в репозитории, как `.cso` для DXBC; `SpirvShaderTests` проверяет заголовок (magic `0x07230203`, версия 1.0, id bound, schema 0)                                                               |
+| Всё остальное не сломалось      | Release-сборка с `ContinuousIntegrationBuild=true` — 0 предупреждений, 0 ошибок; тесты зелёные; `dotnet format --verify-no-changes` — 0                                                                                                                                                                                                      |
+| GameBuilder публикует под RID   | `dotnet run --project tools/GameBuilder -c Release -- samples/Platformer --rid win-x64` → `publish: 5.5 s`, `build: … dist in 5.6 s`; в `dist/Platformer.deps.json` `runtimeTarget` = `.NETCoreApp,Version=v10.0/win-x64`, игра запускается оттуда: `Frames: 90`, модуль `hello` загружен, `script: rules.lua reloaded 0x, script errors: 0` |
+| Linux-джоба заведена в CI       | `ci.yml` → джоба `linux` (`ubuntu-latest`): 13 наборов без Windows-API; локально проверено, что YAML разбирается и каждый набор восстанавливается `dotnet restore <набор> --locked-mode` без NU1004 и без правки `packages.lock.json`; сам прогон на Linux ещё не случался                                                                   |
 
 Замер под RID переписывает `packages.lock.json` затронутых проектов (`RestorePackagesWithLockFile`),
 поэтому это разовая проверка, а не шаг пайплайна: в `check.ps1` осталась только текстовая граница.
@@ -103,6 +108,10 @@ Linux-слайса: там сэмплы и переезжают на Windows-с�
   Раскладка клавиш и ABI структур проверены тестами, а не живым окном.
 - SPIR-V-модули ни разу не загружались в драйвер и не проходили через `vkCreateShaderModule`: доказан
   только заголовок (валидный контейнер нужного вида). Что шейдеры работают — докажет Vulkan-пайплайн.
+- `GameBuilder --rid linux-x64` не проверен: в `C:\Program Files\dotnet\packs` есть только
+  `Microsoft.NETCore.App.Host.win-x64`, пакета `Microsoft.NETCore.App.Host.linux-x64` нет ни в паках, ни в
+  кэше NuGet, а CDN `api.nuget.org` с этой машины отваливается по таймауту — значит, `dist` под Linux
+  получит apphost только там, где этот пакет доступен.
 - Linux-джоба в `ci.yml` написана, но ни разу не запускалась: на этой машине нет ни Linux, ни WSL-дистрибутива,
   так что доказательство её работоспособности — первый зелёный прогон на раннере, а не локальный замер.
 - `Engine.Graphics.D3D11` и `Engine.Platform.Windows` на Linux не собираются и собираться не должны:

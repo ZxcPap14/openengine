@@ -2,13 +2,26 @@ using System.Diagnostics;
 using OpenEngine.Core.Assets;
 
 // The one-command game build: game + content -> a runnable folder.
-// Usage: dotnet run --project tools/GameBuilder -- <game directory>
+// Usage: dotnet run --project tools/GameBuilder -- <game directory> [--rid <rid>]
 // Validates game.json, imports Assets/ into Library/, lays artifacts out in Content/, then
 // publishes the game project into dist/ with the content beside the executable.
-if (args.Length != 1)
+// A RID publishes a framework-dependent build for that platform: the apphost is the target's.
+if (args.Length != 1 && args.Length != 3)
 {
-    Console.Error.WriteLine("Usage: dotnet run --project tools/GameBuilder -- <game directory>");
+    Console.Error.WriteLine("Usage: dotnet run --project tools/GameBuilder -- <game directory> [--rid <rid>]");
     return 2;
+}
+
+string? runtime = null;
+if (args.Length == 3)
+{
+    if (args[1] != "--rid")
+    {
+        Console.Error.WriteLine($"Unknown option '{args[1]}'; only --rid is accepted.");
+        return 2;
+    }
+
+    runtime = args[2];
 }
 
 var gameDirectory = Path.GetFullPath(args[0]);
@@ -40,10 +53,13 @@ if (project.Count != 1)
 
 var dist = Path.Combine(gameDirectory, "dist");
 var publish = Stopwatch.StartNew();
+// A RID publish without an explicit self-contained choice is an error in the SDK; the game
+// stays framework-dependent so dist carries the target's apphost, not a runtime copy.
+var runtimeArgs = runtime is null ? string.Empty : $" -r {runtime} --self-contained false";
 var process = Process.Start(new ProcessStartInfo
 {
     FileName = "dotnet",
-    Arguments = $"publish \"{project[0]}\" -c Release -o \"{dist}\" --nologo -v q",
+    Arguments = $"publish \"{project[0]}\" -c Release -o \"{dist}\" --nologo -v q{runtimeArgs}",
     UseShellExecute = false,
     RedirectStandardOutput = true,
     RedirectStandardError = true,
