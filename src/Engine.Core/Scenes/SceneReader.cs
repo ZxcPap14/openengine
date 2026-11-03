@@ -33,43 +33,8 @@ public static class SceneReader
     {
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
 
-        var magic = reader.ReadBytes(SceneFormat.Magic.Length);
-        if (magic.Length != SceneFormat.Magic.Length || !magic.AsSpan().SequenceEqual(SceneFormat.Magic))
-        {
-            throw new SceneFormatException("Stream is not a scene: bad signature.");
-        }
-
-        var version = reader.ReadInt32();
-        if (version != SceneFormat.CurrentVersion)
-        {
-            throw new SceneFormatException(
-                $"Scene version {version} survived migration; this build expects {SceneFormat.CurrentVersion}.");
-        }
-
-        var typeCount = reader.ReadInt32();
-        if (typeCount < 0 || typeCount > ComponentRegistry.MaxComponents)
-        {
-            throw new SceneFormatException($"Type table size {typeCount} is out of range.");
-        }
-
-        var declared = new Dictionary<int, (int Size, ulong Hash, string Name)>(typeCount);
-        for (var i = 0; i < typeCount; i++)
-        {
-            var id = reader.ReadInt32();
-            var size = reader.ReadInt32();
-            var layoutHash = reader.ReadUInt64();
-            var name = reader.ReadString();
-
-            var info = ComponentRegistry.GetInfo(id);
-            if (info is not null && (info.Size != size || info.LayoutHash != layoutHash))
-            {
-                throw new SceneFormatException(
-                    $"Component {name} (id {id}) changed layout: file has size {size} hash {layoutHash:x}, " +
-                    $"this build has size {info.Size} hash {info.LayoutHash:x}.");
-            }
-
-            declared[id] = (size, layoutHash, name);
-        }
+        ReadHeader(reader);
+        var declared = ReadTypeTable(reader);
 
         var entityCount = reader.ReadInt32();
         if (entityCount < 0)
@@ -155,8 +120,154 @@ public static class SceneReader
         ValidateParents(parentSceneIds, entityCount);
 
         _ = declared;
-        var report = new SceneLoadReport(entityCount, componentCount, [.. skipped], sceneIds, unknown, names, parentSceneIds);
+        var assets = ReadAssetTable(reader);
+        var report = new SceneLoadReport(
+            entityCount,
+            componentCount,
+            [.. skipped],
+            sceneIds,
+            unknown,
+            names,
+            parentSceneIds,
+            assets);
         return new SceneReadResult(report, entities);
+    }
+
+    /// <summary>
+    /// Reads only the dependency table of a scene file, without a world and without a single
+    /// registered component type.
+    /// </summary>
+    /// <param name="stream">Source stream; left open.</param>
+    /// <returns>Asset GUIDs the scene uses, in file order without duplicates.</returns>
+    /// <remarks>A content build uses this to copy the assets a level needs instead of all of them.</remarks>
+    public static IReadOnlyList<Guid> ReadAssets(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+
+        var prepared = SceneMigration.Upgrade(stream);
+        try
+        {
+            using var reader = new BinaryReader(prepared, Encoding.UTF8, leaveOpen: true);
+            ReadHeader(reader);
+            _ = ReadTypeTable(reader);
+
+            var entityCount = reader.ReadInt32();
+            if (entityCount < 0)
+            {
+                throw new SceneFormatException($"Entity count {entityCount} is negative.");
+            }
+
+            for (var i = 0; i < entityCount; i++)
+            {
+                _ = reader.ReadInt32();   // scene id
+                _ = reader.ReadString();  // entity name
+                _ = reader.ReadInt32();   // parent scene id
+                var components = reader.ReadInt32();
+                if (components < 0 || components > ComponentRegistry.MaxComponents + 1)
+                {
+                    throw new SceneFormatException($"Entity {i} declares {components} components.");
+                }
+
+                for (var c = 0; c < components; c++)
+                {
+                    _ = reader.ReadInt32();  // component id
+                    var size = reader.ReadInt32();
+                    if (size < 0 || size > SceneFormat.MaxComponentSize)
+                    {
+                        throw new SceneFormatException(
+                            $"A component of entity {i} has size {size}; the limit is {SceneFormat.MaxComponentSize}.");
+                    }
+
+                    if (reader.ReadBytes(size).Length != size)
+                    {
+                        throw new SceneFormatException($"Scene ended inside entity {i}.");
+                    }
+                }
+            }
+
+            return ReadAssetTable(reader);
+        }
+        finally
+        {
+            if (!ReferenceEquals(prepared, stream))
+            {
+                prepared.Dispose();
+            }
+        }
+    }
+
+    private static void ReadHeader(BinaryReader reader)
+    {
+        var magic = reader.ReadBytes(SceneFormat.Magic.Length);
+        if (magic.Length != SceneFormat.Magic.Length || !magic.AsSpan().SequenceEqual(SceneFormat.Magic))
+        {
+            throw new SceneFormatException("Stream is not a scene: bad signature.");
+        }
+
+        var version = reader.ReadInt32();
+        if (version != SceneFormat.CurrentVersion)
+        {
+            throw new SceneFormatException(
+                $"Scene version {version} survived migration; this build expects {SceneFormat.CurrentVersion}.");
+        }
+    }
+
+    private static Dictionary<int, (int Size, ulong Hash, string Name)> ReadTypeTable(BinaryReader reader)
+    {
+        var typeCount = reader.ReadInt32();
+        if (typeCount < 0 || typeCount > ComponentRegistry.MaxComponents)
+        {
+            throw new SceneFormatException($"Type table size {typeCount} is out of range.");
+        }
+
+        var declared = new Dictionary<int, (int Size, ulong Hash, string Name)>(typeCount);
+        for (var i = 0; i < typeCount; i++)
+        {
+            var id = reader.ReadInt32();
+            var size = reader.ReadInt32();
+            var layoutHash = reader.ReadUInt64();
+            var name = reader.ReadString();
+
+            var info = ComponentRegistry.GetInfo(id);
+            if (info is not null && (info.Size != size || info.LayoutHash != layoutHash))
+            {
+                throw new SceneFormatException(
+                    $"Component {name} (id {id}) changed layout: file has size {size} hash {layoutHash:x}, " +
+                    $"this build has size {info.Size} hash {info.LayoutHash:x}.");
+            }
+
+            declared[id] = (size, layoutHash, name);
+        }
+
+        return declared;
+    }
+
+    private static List<Guid> ReadAssetTable(BinaryReader reader)
+    {
+        var count = reader.ReadInt32();
+        if (count < 0 || count > SceneFormat.MaxAssets)
+        {
+            throw new SceneFormatException($"Asset table size {count} is out of range.");
+        }
+
+        var assets = new List<Guid>(count);
+        var seen = new HashSet<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            var bytes = reader.ReadBytes(SceneAssetRefs.Size);
+            if (bytes.Length != SceneAssetRefs.Size)
+            {
+                throw new SceneFormatException("Scene ended inside the asset table.");
+            }
+
+            var id = new Guid(bytes);
+            if (seen.Add(id))
+            {
+                assets.Add(id);
+            }
+        }
+
+        return assets;
     }
 
     /// <summary>

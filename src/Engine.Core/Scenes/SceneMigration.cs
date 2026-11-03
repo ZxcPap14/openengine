@@ -59,6 +59,7 @@ public static class SceneMigration
             {
                 1 => UpgradeV1ToV2(stream),
                 2 => UpgradeV2ToV3(stream),
+                3 => UpgradeV3ToV4(stream),
                 _ => throw new SceneFormatException($"No migration from version {version}."),
             };
 
@@ -221,6 +222,44 @@ public static class SceneMigration
                 writer.Write(data);
             }
         }
+
+        output.Position = 0;
+        return output;
+    }
+
+    /// <summary>
+    /// Version 4 appends the asset dependency table after the entities, so a version 3 body is
+    /// already the version 4 body: the type table is copied and the rest is passed through, then
+    /// an empty table is written. Old files had no <c>AssetRef</c> fields, so an empty table is
+    /// the honest answer, not a guess.
+    /// </summary>
+    private static MemoryStream UpgradeV3ToV4(Stream input)
+    {
+        using var reader = new BinaryReader(input, Encoding.UTF8, leaveOpen: true);
+        var output = new MemoryStream();
+        using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
+
+        writer.Write(reader.ReadBytes(SceneFormat.Magic.Length));
+        var sourceVersion = reader.ReadInt32();
+        if (sourceVersion != 3)
+        {
+            throw new SceneFormatException($"Migration from version 3 got version {sourceVersion}.");
+        }
+
+        writer.Write(4);
+
+        var typeCount = reader.ReadInt32();
+        writer.Write(typeCount);
+        for (var i = 0; i < typeCount; i++)
+        {
+            writer.Write(reader.ReadInt32());   // id
+            writer.Write(reader.ReadInt32());   // size
+            writer.Write(reader.ReadUInt64());  // layout hash
+            writer.Write(reader.ReadString());  // name
+        }
+
+        reader.BaseStream.CopyTo(writer.BaseStream);
+        writer.Write(0);
 
         output.Position = 0;
         return output;

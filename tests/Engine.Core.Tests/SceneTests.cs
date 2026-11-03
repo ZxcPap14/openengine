@@ -1,4 +1,5 @@
 using System.Text;
+using OpenEngine.Core.Assets;
 using OpenEngine.Core.ECS;
 using OpenEngine.Core.Scenes;
 using Xunit;
@@ -169,6 +170,93 @@ public sealed class SceneTests
         Assert.Equal([7, 9], result.Entities.Keys.Order());
         Assert.All(result.Report.Names.Values, name => Assert.Equal(string.Empty, name));
         Assert.All(result.Report.ParentSceneIds.Values, parent => Assert.Equal(0, parent));
+    }
+
+    [Fact]
+    public void AssetReferencesAreCollectedIntoTheDependencyTable()
+    {
+        var sprite = Guid.Parse("6f0c3c1e-1c1c-4c26-9a1d-1a2b3c4d5e6f");
+        var sound = Guid.Parse("0b1f2a3c-4d5e-4f60-8712-3456789abcde");
+        var source = new World();
+        var first = source.Create();
+        source.Add(first, new SpriteAsset { Sprite = new AssetRef(sprite), Sound = new AssetRef(sound) });
+        var second = source.Create();
+        source.Add(second, new SpriteAsset { Sprite = new AssetRef(sprite) });
+
+        using var stream = new MemoryStream();
+        SceneWriter.Write(source, stream);
+        stream.Position = 0;
+
+        var result = SceneReader.Read(stream, new World());
+
+        // Sorted and deduplicated: the same asset used twice is one dependency.
+        Assert.Equal(2, result.Report.Assets.Count);
+        Assert.Contains(sprite, result.Report.Assets);
+        Assert.Contains(sound, result.Report.Assets);
+
+        // The table is readable without registering a single component type.
+        stream.Position = 0;
+        var fromTable = SceneReader.ReadAssets(stream);
+        Assert.Equal(result.Report.Assets, fromTable);
+    }
+
+    [Fact]
+    public void AssetReferenceFieldSurvivesRoundTrip()
+    {
+        var sprite = Guid.NewGuid();
+        var source = new World();
+        var entity = source.Create();
+        source.Add(entity, new SpriteAsset { Sprite = new AssetRef(sprite) });
+
+        using var stream = new MemoryStream();
+        SceneWriter.Write(source, stream);
+        stream.Position = 0;
+
+        var target = new World();
+        SceneReader.Read(stream, target);
+
+        var found = false;
+        foreach (var chunk in target.Query<SpriteAsset>().Chunks())
+        {
+            var items = chunk.Get<SpriteAsset>();
+            for (var i = 0; i < chunk.Count; i++)
+            {
+                Assert.Equal(sprite, items[i].Sprite.Id);
+                Assert.True(items[i].Sound.IsEmpty);
+                found = true;
+            }
+        }
+
+        Assert.True(found);
+    }
+
+    [Fact]
+    public void EmptyAssetReferencesAreNotDependencies()
+    {
+        var source = new World();
+        source.Add(source.Create(), new SpriteAsset());
+
+        using var stream = new MemoryStream();
+        SceneWriter.Write(source, stream);
+        stream.Position = 0;
+
+        var result = SceneReader.Read(stream, new World());
+        Assert.Empty(result.Report.Assets);
+
+        stream.Position = 0;
+        Assert.Empty(SceneReader.ReadAssets(stream));
+    }
+
+    [Fact]
+    public void VersionThreeSceneIsMigratedWithAnEmptyDependencyTable()
+    {
+        using var stream = WriteV3((1, "A", 0));
+
+        var result = SceneReader.Read(stream, new World());
+
+        Assert.Equal(1, result.Report.EntityCount);
+        Assert.Equal("A", result.Report.Names[1]);
+        Assert.Empty(result.Report.Assets);
     }
 
     [Fact]

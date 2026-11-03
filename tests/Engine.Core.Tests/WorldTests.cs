@@ -1,3 +1,4 @@
+using OpenEngine.Core.Assets;
 using OpenEngine.Core.ECS;
 using Xunit;
 
@@ -35,6 +36,13 @@ public struct Tagged
     public byte Flag;
 }
 
+/// <summary>Component that points at two assets; the second reference stays empty in most tests.</summary>
+public struct SpriteAsset
+{
+    public AssetRef Sprite;
+    public AssetRef Sound;
+}
+
 /// <summary>Registers the test components once, with fixed ids, before any test runs.</summary>
 public static class EcsTestComponents
 {
@@ -46,6 +54,7 @@ public static class EcsTestComponents
         ComponentRegistry.Register<Health>(2);
         ComponentRegistry.Register<Frozen>(3);
         ComponentRegistry.Register<Tagged>(4);
+        ComponentRegistry.Register<SpriteAsset>(5);
     }
 }
 

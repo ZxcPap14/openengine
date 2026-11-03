@@ -19,6 +19,11 @@ namespace OpenEngine.Core.Scenes;
 /// entities, so saving the same world twice produces the same ids and references between entities
 /// can survive a save/load cycle.
 /// </para>
+/// <para>
+/// The file ends with the dependency table: every non-empty <see cref="Assets.AssetRef"/> found in
+/// the written components, sorted and deduplicated. It is collected while writing, which is why
+/// the table sits after the entities.
+/// </para>
 /// </remarks>
 public static class SceneWriter
 {
@@ -88,6 +93,7 @@ public static class SceneWriter
 
         var nextId = 1;
         var buffer = new byte[SceneFormat.MaxComponentSize];
+        var assets = new SortedSet<Guid>();
 
         foreach (var archetype in world.Archetypes)
         {
@@ -132,6 +138,7 @@ public static class SceneWriter
                         writer.Write(id);
                         writer.Write(column.Size);
                         column.WriteBytes(row, buffer.AsSpan(0, column.Size));
+                        SceneAssetRefs.Collect(id, buffer.AsSpan(0, column.Size), assets);
                         writer.Write(buffer, 0, column.Size);
                     }
 
@@ -143,6 +150,12 @@ public static class SceneWriter
                     }
                 }
             }
+        }
+
+        writer.Write(assets.Count);
+        foreach (var asset in assets)
+        {
+            writer.Write(asset.ToByteArray());
         }
     }
 

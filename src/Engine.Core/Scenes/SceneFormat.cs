@@ -10,11 +10,18 @@ public static class SceneFormat
     /// <para>Version 2 added a stable scene id per entity.</para>
     /// <para>Version 3 added a name and a parent scene id per entity (0 = root); both serve the
     /// editor, which keeps names and hierarchy as document state.</para>
+    /// <para>Version 4 appends the dependency table — every <see cref="Assets.AssetRef"/> found in
+    /// the written components — after the entities. It sits at the end because the writer learns
+    /// the references while it walks them; a tool can read it without registering a single
+    /// component type, which is what lets the content build pack only the assets a level uses.</para>
     /// </remarks>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>Oldest version the reader can still upgrade.</summary>
     public const int OldestVersion = 1;
+
+    /// <summary>Largest number of assets one scene's dependency table can list.</summary>
+    public const int MaxAssets = 65536;
 
     /// <summary>File signature, four ASCII bytes.</summary>
     public static ReadOnlySpan<byte> Magic => "OESC"u8;
@@ -58,6 +65,7 @@ public sealed record SceneUnknownComponent(int SceneId, int ComponentId, byte[] 
 /// <param name="Unknown">Raw components that were skipped and can be written back.</param>
 /// <param name="Names">Entity name per scene id; empty when the file or migration carried none.</param>
 /// <param name="ParentSceneIds">Parent scene id per scene id; 0 means a root entity.</param>
+/// <param name="Assets">Asset GUIDs the scene depends on, in file order without duplicates.</param>
 public sealed record SceneLoadReport(
     int EntityCount,
     int ComponentCount,
@@ -65,7 +73,8 @@ public sealed record SceneLoadReport(
     IReadOnlyDictionary<Entity, int> SceneIds,
     IReadOnlyList<SceneUnknownComponent> Unknown,
     IReadOnlyDictionary<int, string> Names,
-    IReadOnlyDictionary<int, int> ParentSceneIds);
+    IReadOnlyDictionary<int, int> ParentSceneIds,
+    IReadOnlyList<Guid> Assets);
 
 /// <summary>Result of reading a scene: the report plus the id mapping used to build it.</summary>
 /// <param name="Report">Summary of the load.</param>
