@@ -7,7 +7,8 @@ namespace OpenEngine.Core.Assets;
 /// <param name="Width">Window width in pixels.</param>
 /// <param name="Height">Window height in pixels.</param>
 /// <param name="Modules">Module ids the game mounts; v1 keeps them as metadata.</param>
-public sealed record GameManifest(string Title, int Width, int Height, IReadOnlyList<string> Modules);
+/// <param name="Physics">Id of the physics subsystem; null means the host's default.</param>
+public sealed record GameManifest(string Title, int Width, int Height, IReadOnlyList<string> Modules, string? Physics = null);
 
 /// <summary>Reads and validates <c>game.json</c> — the game manifest per project-structure §4.</summary>
 public static class GameManifestFile
@@ -66,7 +67,17 @@ public static class GameManifestFile
                 }
             }
 
-            return new GameManifest(title, width, height, modules);
+            string? physics = null;
+            if (root.TryGetProperty("physics", out var physicsElement))
+            {
+                physics = physicsElement.ValueKind == JsonValueKind.String ? physicsElement.GetString() : null;
+                if (string.IsNullOrWhiteSpace(physics))
+                {
+                    throw new InvalidDataException($"Game manifest '{path}' needs a non-empty string 'physics'.");
+                }
+            }
+
+            return new GameManifest(title, width, height, modules, physics);
         }
     }
 

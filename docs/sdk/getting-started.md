@@ -51,9 +51,12 @@ MyGame/
 ```json
 {
   "window": { "title": "My Game", "width": 1280, "height": 720 },
+  "physics": "minimal",
   "modules": []
 }
 ```
+
+`physics` — id подсистемы: `minimal` встроена в `Engine.Physics.Minimal`, модуль подставляет свою реализацию, назвав свой id (см. `docs/sdk/modules.md`).
 
 ## Минимальная игра
 

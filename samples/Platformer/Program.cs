@@ -11,7 +11,9 @@ using OpenEngine.Graphics;
 using OpenEngine.Graphics.D3D11;
 using OpenEngine.Graphics.Text;
 using OpenEngine.Modules.Loading;
+using OpenEngine.Physics.Minimal;
 using OpenEngine.Platform.Windows;
+using OpenEngine.Runtime.Hosting;
 using OpenEngine.Runtime.Looping;
 using OpenEngine.UI;
 using Platformer;
@@ -35,20 +37,29 @@ Console.WriteLine($"content: {(content.IsBuilt ? "built" : "development")} mode"
 // Modules are optional: whatever sits in modules/ next to the game is loaded and reported.
 // Predictable problems (abi, api hash, dependencies) are diagnostics, not crashes — the game
 // runs without the misbehaving module.
+ModuleLoadResult? modules = null;
 var modulesDirectory = Path.Combine(AppContext.BaseDirectory, "modules");
 if (Directory.Exists(modulesDirectory))
 {
-    var loadResult = new ModuleLoader().Load(ModuleDiscovery.FromDirectory(modulesDirectory));
-    foreach (var diagnostic in loadResult.Diagnostics)
+    modules = new ModuleLoader().Load(ModuleDiscovery.FromDirectory(modulesDirectory));
+    foreach (var diagnostic in modules.Diagnostics)
     {
         Console.WriteLine($"module: {diagnostic.Code} [{diagnostic.ModuleId ?? "-"}] {diagnostic.Message}");
     }
 
-    foreach (var module in loadResult.Modules)
+    foreach (var module in modules.Modules)
     {
         Console.WriteLine($"module: {module.Manifest.Id} {module.Manifest.Version} (abi {module.Manifest.Abi})");
     }
 }
+
+// Physics is a replaceable subsystem: game.json names it and the catalog produces it. A module
+// that implements IPhysicsWorld is selected by its module id; nothing in the game code changes.
+var physicsId = manifest.Physics ?? "minimal";
+var subsystems = new SubsystemCatalog();
+subsystems.AddPhysics("minimal", () => new PhysicsWorld());
+var physics = subsystems.CreatePhysics(physicsId, modules);
+Console.WriteLine($"physics: {physicsId} ({physics.GetType().Name}, from game.json)");
 
 var atlas = content.Texture("atlas.bmp");
 var map = GameSetup.BuildMap(atlas);
@@ -92,7 +103,7 @@ if (smoke && File.Exists(savePath))
     File.Delete(savePath);
 }
 
-var setup = GameSetup.Create(map, actions, buffer, sfx, savePath, content.PathOf("rules.lua"));
+var setup = GameSetup.Create(map, physics, actions, buffer, sfx, savePath, content.PathOf("rules.lua"));
 var strings = GameStrings.Create(content);
 var sprites = setup.Sprites;
 var loop = setup.Loop;

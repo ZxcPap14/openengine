@@ -10,7 +10,6 @@ using OpenEngine.Core.Particles;
 using OpenEngine.Core.Rendering;
 using OpenEngine.Core.Scenes;
 using OpenEngine.Core.Systems;
-using OpenEngine.Physics.Minimal;
 using OpenEngine.Runtime.Looping;
 
 namespace Platformer;
@@ -31,7 +30,7 @@ internal sealed class GameSetup
     public static readonly Vector2 PlayerHalfExtents = new(PlayerHalfWidth, PlayerHalfHeight);
 
     public World World { get; }
-    public PhysicsWorld Physics { get; }
+    public IPhysicsWorld Physics { get; }
     public GameLoop Loop { get; }
     public FrameProfiler Profiler { get; }
     public ParticleSystem Particles { get; }
@@ -47,7 +46,7 @@ internal sealed class GameSetup
 
     private GameSetup(
         World world,
-        PhysicsWorld physics,
+        IPhysicsWorld physics,
         GameLoop loop,
         FrameProfiler profiler,
         ParticleSystem particles,
@@ -77,8 +76,8 @@ internal sealed class GameSetup
         PlayerHandle = playerHandle;
     }
 
-    /// <summary>Builds a game over the map, restoring <paramref name="savePath"/> when it exists.</summary>
-    public static GameSetup Create(Tilemap map, InputActions actions, ActionBuffer buffer, Sfx? sfx, string savePath, string rulesPath)
+    /// <summary>Builds a game over the map with the physics world game.json selected, restoring <paramref name="savePath"/> when it exists.</summary>
+    public static GameSetup Create(Tilemap map, IPhysicsWorld physics, InputActions actions, ActionBuffer buffer, Sfx? sfx, string savePath, string rulesPath)
     {
         // Explicit ids keep the scene format stable across builds; Sensor and Mover used to fall
         // onto auto-assigned ids that move when registration order changes.
@@ -92,7 +91,6 @@ internal sealed class GameSetup
         var profiler = new FrameProfiler { Enabled = true };
         profiler.SetModuleBudget("platformer", 4.0);
         var loop = new GameLoop(world, 1d / 60d, profiler: profiler);
-        var physics = new PhysicsWorld();
         TileBodies.Build(map, physics, Layers.Solid);
 
         var store = new SceneStore();
