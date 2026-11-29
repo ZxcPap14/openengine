@@ -6,7 +6,7 @@
   "assembly": "HelloModule.dll",
   "entryPoint": "HelloModule.HelloModule",
   "abi": 1,
-  "apiHash": "a4996877f5a30b78",
+  "apiHash": "a41913980232d05d",
   "dependsOn": [],
   "capabilities": ["greeting"]
 }

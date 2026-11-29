@@ -88,6 +88,7 @@ while (window.IsOpen)
 
     var start = clock.Elapsed;
     device.BeginFrame(new Vector4(0.05f, 0.06f, 0.10f, 1f));
+    device.SetSampler(TextureFilter.Point);
 
     var viewProjection = camera.CreateViewProjection(device.Width, device.Height);
     device.DrawSprites(sprites, viewProjection);

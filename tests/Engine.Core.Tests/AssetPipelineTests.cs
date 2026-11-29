@@ -33,6 +33,8 @@ internal sealed class FakeTextureDevice : IGraphicsDevice
 
     public void SetRenderTarget(TextureHandle? target) { }
 
+    public void SetSampler(TextureFilter filter) { }
+
     public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection, SpriteDrawMode mode = SpriteDrawMode.Textured) { }
 
     public void EndFrame() { }

@@ -64,6 +64,7 @@ while (window.IsOpen)
 
     var submitStart = clock.Elapsed;
     device.BeginFrame(new Vector4(0.05f, 0.06f, 0.10f, 1f));
+    device.SetSampler(TextureFilter.Point);
     device.DrawSprites(sprites.AsSpan(0, rendered), camera.CreateViewProjection(device.Width, device.Height));
     submitTime += clock.Elapsed - submitStart;
     device.EndFrame();

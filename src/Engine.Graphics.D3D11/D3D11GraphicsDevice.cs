@@ -43,7 +43,9 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     private readonly nint[] _vertexBuffers = new nint[3];
     private readonly nint[] _indexBuffers = new nint[3];
     private int _bufferIndex;
-    private ID3D11SamplerState* _sampler;
+    private ID3D11SamplerState* _samplerLinear;
+    private ID3D11SamplerState* _samplerPoint;
+    private TextureFilter _filter = TextureFilter.Linear;
     private ID3D11BlendState* _blendState;
     private ID3D11Texture2D* _offscreenTexture;
     private ID3D11Texture2D* _stagingTexture;
@@ -213,6 +215,9 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
     }
 
     /// <inheritdoc />
+    public void SetSampler(TextureFilter filter) => _filter = filter;
+
+    /// <inheritdoc />
     public TextureHandle CreateTexture(int width, int height, ReadOnlySpan<byte> rgbaPixels)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
@@ -380,7 +385,8 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         _renderTargets.Clear();
 
         Release(_blendState);
-        Release(_sampler);
+        Release(_samplerLinear);
+        Release(_samplerPoint);
 
         foreach (var buffer in _vertexBuffers)
         {
@@ -589,22 +595,8 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         _textPixelShader = textPixelShader;
         _inputLayout = inputLayout;
 
-        var samplerDescription = new SamplerDesc
-        {
-            Filter = Filter.MinMagMipLinear,
-            AddressU = TextureAddressMode.Clamp,
-            AddressV = TextureAddressMode.Clamp,
-            AddressW = TextureAddressMode.Clamp,
-            MipLODBias = 0,
-            MaxAnisotropy = 1,
-            ComparisonFunc = ComparisonFunc.Never,
-            MinLOD = 0,
-            MaxLOD = float.MaxValue,
-        };
-
-        ID3D11SamplerState* sampler = null;
-        ThrowIfFailed(_device->CreateSamplerState(&samplerDescription, &sampler), "CreateSamplerState");
-        _sampler = sampler;
+        _samplerLinear = CreateSampler(Filter.MinMagMipLinear);
+        _samplerPoint = CreateSampler(Filter.MinMagMipPoint);
 
         var blendDescription = new BlendDesc
         {
@@ -641,6 +633,26 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         ID3D11Buffer* cameraBuffer = null;
         ThrowIfFailed(_device->CreateBuffer(&cameraDescription, null, &cameraBuffer), "CreateBuffer(camera)");
         _cameraBuffer = cameraBuffer;
+    }
+
+    private ID3D11SamplerState* CreateSampler(Filter filter)
+    {
+        var description = new SamplerDesc
+        {
+            Filter = filter,
+            AddressU = TextureAddressMode.Clamp,
+            AddressV = TextureAddressMode.Clamp,
+            AddressW = TextureAddressMode.Clamp,
+            MipLODBias = 0,
+            MaxAnisotropy = 1,
+            ComparisonFunc = ComparisonFunc.Never,
+            MinLOD = 0,
+            MaxLOD = float.MaxValue,
+        };
+
+        ID3D11SamplerState* sampler = null;
+        ThrowIfFailed(_device->CreateSamplerState(&description, &sampler), "CreateSamplerState");
+        return sampler;
     }
 
     private void EnsureCapacity(int spriteCount)
@@ -732,7 +744,9 @@ public sealed unsafe class D3D11GraphicsDevice : IGraphicsDevice
         var camera = _cameraBuffer;
         _context->VSSetConstantBuffers(0, 1, &camera);
 
-        var sampler = _sampler;
+        var sampler = mode == SpriteDrawMode.SignedDistanceField || _filter == TextureFilter.Linear
+            ? _samplerLinear
+            : _samplerPoint;
         _context->PSSetSamplers(0, 1, &sampler);
         _context->OMSetBlendState(_blendState, null, 0xFFFFFFFF);
 

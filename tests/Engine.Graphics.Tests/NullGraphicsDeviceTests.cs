@@ -56,6 +56,18 @@ public sealed class NullGraphicsDeviceTests
     }
 
     [Fact]
+    public void Sampler_starts_linear_and_keeps_the_last_choice()
+    {
+        using var device = new NullGraphicsDevice();
+        Assert.Equal(TextureFilter.Linear, device.Sampler);
+
+        device.SetSampler(TextureFilter.Point);
+        device.BeginFrame(new Vector4(0f, 0f, 0f, 1f));
+
+        Assert.Equal(TextureFilter.Point, device.Sampler);
+    }
+
+    [Fact]
     public void Resize_updates_back_buffer()
     {
         using var device = new NullGraphicsDevice();

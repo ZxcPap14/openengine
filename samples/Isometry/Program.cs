@@ -84,6 +84,7 @@ while (window.IsOpen)
     loop.RunFrame(frameDelta, now.TotalSeconds);
 
     device.BeginFrame(new Vector4(0.04f, 0.05f, 0.08f, 1f));
+    device.SetSampler(TextureFilter.Point);
     device.DrawSprites(sprites.AsSpan(0, render.Count), camera.CreateViewProjection(device.Width, device.Height));
     device.EndFrame();
 

@@ -261,6 +261,7 @@ while (window.IsOpen)
 
     device.SetRenderTarget(viewportTarget);
     device.BeginFrame(new Vector4(0.08f, 0.09f, 0.13f, 1f));
+    device.SetSampler(TextureFilter.Point);
     var worldCamera = new Camera2D { Position = Vector2.Zero, Zoom = 1f, PixelSnap = false };
     device.DrawSprites(worldSprites.AsSpan(0, worldCount), worldCamera.CreateViewProjection(viewportWidth, viewportHeight));
     device.EndFrame();
@@ -689,6 +690,7 @@ while (window.IsOpen)
 
     var uiWritten = ui.End(uiSprites);
     device.BeginFrame(new Vector4(0.05f, 0.06f, 0.10f, 1f));
+    device.SetSampler(TextureFilter.Point);
     device.DrawSprites(uiSprites.AsSpan(0, uiWritten), ScreenProjection(window.Width, window.Height));
 
     // The viewport image is one textured quad between the UI panels and the text layer.

@@ -49,6 +49,12 @@ public sealed class NullGraphicsDevice : IGraphicsDevice
     /// <summary>Draw mode of the latest sprite submission.</summary>
     public SpriteDrawMode LastDrawMode { get; private set; }
 
+    /// <summary>Sampler of the latest submission.</summary>
+    public TextureFilter Sampler { get; private set; } = TextureFilter.Linear;
+
+    /// <inheritdoc />
+    public void SetSampler(TextureFilter filter) => Sampler = filter;
+
     /// <inheritdoc />
     public void Resize(int width, int height)
     {

@@ -41,6 +41,14 @@ public interface IGraphicsDevice : IDisposable
     void SetRenderTarget(TextureHandle? target);
 
     /// <summary>
+    /// Picks the sampler for later submissions. The state survives frames and starts as
+    /// <see cref="TextureFilter.Linear" />; <see cref="SpriteDrawMode.SignedDistanceField" />
+    /// always samples linearly, because a distance field needs interpolation at any scale.
+    /// </summary>
+    /// <param name="filter">Sampler to use.</param>
+    void SetSampler(TextureFilter filter);
+
+    /// <summary>
     /// Submits sprites for this frame. The device must not keep the span after the call.
     /// </summary>
     /// <param name="sprites">Sprites to draw.</param>

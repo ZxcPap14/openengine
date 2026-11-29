@@ -80,6 +80,7 @@ public static class GameContentBuilder
         public TextureHandle CreateTexture(int width, int height, ReadOnlySpan<byte> rgbaPixels) => default;
         public TextureHandle CreateRenderTarget(int width, int height) => default;
         public void SetRenderTarget(TextureHandle? target) { }
+        public void SetSampler(TextureFilter filter) { }
         public void DrawSprites(ReadOnlySpan<SpriteInstance> sprites, Matrix4x4 viewProjection, SpriteDrawMode mode = SpriteDrawMode.Textured) { }
         public void EndFrame() { }
         public void Dispose() { }

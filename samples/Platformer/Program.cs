@@ -240,6 +240,7 @@ while (window.IsOpen)
     var uiWritten = ui.End(uiSprites);
 
     device.BeginFrame(new Vector4(0.05f, 0.06f, 0.10f, 1f));
+    device.SetSampler(TextureFilter.Point);
     device.DrawSprites(sprites.AsSpan(0, setup.Emit.Offset + setup.Emit.Count), camera.CreateViewProjection(device.Width, device.Height));
     device.DrawSprites(uiSprites.AsSpan(0, uiWritten), ScreenProjection(window.Width, window.Height));
     device.DrawSprites(textSprites.AsSpan(0, textCount), ScreenProjection(window.Width, window.Height), SpriteDrawMode.SignedDistanceField);
